@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "finding",
+    "verification"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "finding": {
+      "type": "object",
+      "required": [
+        "id",
+        "severity",
+        "targetSha",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "severity": {
+          "enum": [
+            "P0",
+            "P1",
+            "P2",
+            "P3"
+          ]
+        },
+        "targetSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "required": [
+        "findingId",
+        "targetSha",
+        "decision",
+        "diff",
+        "rootCause",
+        "regressionTest",
+        "sideEffects",
+        "independentContext",
+        "evidence",
+        "newFindingIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "findingId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "targetSha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "decision": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "BLOCKED"
+          ]
+        },
+        "diff": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "rootCause": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "regressionTest": {
+          "type": "object",
+          "required": [
+            "command",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "status": {
+              "enum": [
+                "PASS",
+                "FAIL",
+                "NOT_RUN"
+              ]
+            }
+          }
+        },
+        "sideEffects": {
+          "type": "object",
+          "required": [
+            "status",
+            "evidence"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "NONE",
+                "FOUND",
+                "UNKNOWN"
+              ]
+            },
+            "evidence": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        },
+        "independentContext": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "newFindingIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        }
+      }
+    }
+  }
+}
