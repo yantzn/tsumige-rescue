@@ -21,3 +21,5 @@ description: TMGRのorchestrator工程で使用する。
 工程ごとの呼び出しと分岐は docs/designs/TMGR-429/skill-routing.md に従う。quality-gate で判定し、失敗時は failure-analysis で再試行可否を判断する。各判定を対象SHA・指摘ID・入力と出力の参照先に結び付ける。
 
 工程を更新する前に docs/designs/TMGR-430/transition-gate.md に従って transition_gate.py を実行する。終了コード0と候補工程への PASS を確認した場合だけ進める。BLOCKED・実行不能・証跡不足の場合は停止する。工程、指摘IDと失敗回数は履歴から取得し、再試行時にリセットしない。
+
+修正検証の受領時は docs/designs/TMGR-416/review-evidence.md に従って validate_fix_verification.py を先に実行する。FAIL は同じ指摘の修正へ、BLOCKED は停止、PASS は該当レビューの再実施へ進める。再試行に失敗した回数を保持し、今回の検証結果を二重に数えない。
