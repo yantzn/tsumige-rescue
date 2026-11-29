@@ -10,3 +10,5 @@ description: TMGRのimplementation工程で使用する。
 
 ## 完了・失敗
 根拠と対象SHAを記録する。必須入力や証跡が不足する場合は BLOCKED として統括へ返す。
+
+Flutter変更では flutter-implementation を適用する。

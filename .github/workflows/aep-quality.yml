@@ -1,0 +1,20 @@
+name: AEP quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s ai-engineering-platform/tests
+      - run: python3 ai-engineering-platform/scripts/sync.py --check
+      - run: python3 ai-engineering-platform/evaluations/run_regression.py
