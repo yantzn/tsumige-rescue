@@ -92,12 +92,12 @@
   {
     "id": "SK-19",
     "name": "flutter-implementation",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-20",
     "name": "flutter-testing",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-21",
@@ -117,7 +117,7 @@
   {
     "id": "SK-24",
     "name": "github-integration",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-25",
