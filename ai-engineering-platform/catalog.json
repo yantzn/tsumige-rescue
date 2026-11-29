@@ -7,7 +7,7 @@
   {
     "id": "SK-02",
     "name": "task-decomposition",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-03",
@@ -37,7 +37,7 @@
   {
     "id": "SK-08",
     "name": "requirements-traceability",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-09",
@@ -47,7 +47,7 @@
   {
     "id": "SK-10",
     "name": "test-design",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-11",
@@ -87,7 +87,7 @@
   {
     "id": "SK-18",
     "name": "flutter-architecture",
-    "status": "planned"
+    "status": "initial"
   },
   {
     "id": "SK-19",

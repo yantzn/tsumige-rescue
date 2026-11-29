@@ -10,3 +10,5 @@ description: TMGRのdesign-review工程で使用する。
 
 ## 完了・失敗
 根拠と対象SHAを記録する。必須入力や証跡が不足する場合は BLOCKED として統括へ返す。
+
+設計パッケージ検証を実行し、P0/P1未解決や証跡不備は BLOCKED。修正後は独立した fix-verification と設計レビューを再実施し、両方の合格まで実装へ進まない。
