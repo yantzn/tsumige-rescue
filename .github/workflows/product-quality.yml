@@ -1,0 +1,37 @@
+name: Product Quality (Flutter)
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/product-quality.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/product-quality.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - name: Install dependencies
+        run: cd app && flutter pub get
+      - name: Dart format check
+        run: cd app && dart format --output=none --set-exit-if-changed .
+      - name: Flutter analyze
+        run: cd app && flutter analyze --fatal-infos
+      - name: Flutter test
+        run: cd app && flutter test
+      - name: Build Android debug APK
+        run: cd app && flutter build apk --debug
