@@ -85,26 +85,5 @@ void main() {
       // 未知値のフォールバック
       expect(PlayStatus.fromString('unknown_status'), PlayStatus.notStarted);
     });
-
-    test(
-      'UT-10: PlayStatus の5状態表示名・fromString（旧表記互換および未知値フォールバック）が正しい',
-      () {
-        expect(PlayStatus.values.map((s) => s.displayName).toList(), [
-          '未プレイ',
-          'プレイ中',
-          '中断中',
-          'クリア済み',
-          '終了／断念',
-        ]);
-        for (final status in PlayStatus.values) {
-          expect(PlayStatus.fromString(status.name), status);
-          expect(PlayStatus.fromString(status.displayName), status);
-        }
-        // 旧表記の後方互換
-        expect(PlayStatus.fromString('終了・断念'), PlayStatus.abandoned);
-        // 未知値のフォールバック
-        expect(PlayStatus.fromString('unknown_status'), PlayStatus.notStarted);
-      },
-    );
   });
 }
