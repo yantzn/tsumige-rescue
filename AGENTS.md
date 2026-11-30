@@ -23,4 +23,5 @@ TMGRキーをブランチ・コミット・PRと設計書本文に記載する�
 秘密情報、トークン、実ユーザー写真・記録をAI入力、ログ、PRに含めない。最小権限を徹底。写真・ファイル、DB移行、バックアップ・復元、課金は独立セキュリティレビュー必須。パス、形式、容量、ZIP展開上限を検証し独自暗号実装を避ける。
 
 ## 検証
+製品・基盤の全テストの新規設計・見直しでは、Fintanの[テスト観点カタログ 第1.6版](https://fintan.jp/page/1456/)を共通の観点ベースとし、test-design Skillに従う。
 Flutterがある場合は dart format --output=none --set-exit-if-changed .、flutter analyze --fatal-infos、flutter test、Androidビルドを実行。未実行の検証を成功と報告しない。
