@@ -11,12 +11,44 @@ class GameController extends ChangeNotifier {
   final GameRepository _repository;
 
   List<Game> _games = [];
+  String _searchQuery = '';
   bool _isLoading = false;
   String? _errorMessage;
+  String? _loadErrorMessage;
 
   List<Game> get games => _games;
+  String get searchQuery => _searchQuery;
+  bool get isSearching => _searchQuery.trim().isNotEmpty;
+  List<Game> get filteredGames {
+    if (!isSearching) {
+      return List<Game>.unmodifiable(_games);
+    }
+    return List<Game>.unmodifiable(
+      _games.where((game) => game.matchesTitleQuery(_searchQuery)),
+    );
+  }
+
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  String? get loadErrorMessage => _loadErrorMessage;
+
+  /// タイトル検索クエリを更新する
+  void updateSearchQuery(String query) {
+    if (_searchQuery == query) {
+      return;
+    }
+    _searchQuery = query;
+    notifyListeners();
+  }
+
+  /// タイトル検索クエリを解除して全件一覧へ戻す
+  void clearSearchQuery() {
+    if (_searchQuery.isEmpty) {
+      return;
+    }
+    _searchQuery = '';
+    notifyListeners();
+  }
 
   /// 一覧から指定IDのゲームを取得する
   Game? findGameById(String id) {
@@ -32,12 +64,14 @@ class GameController extends ChangeNotifier {
   Future<void> loadGames() async {
     _isLoading = true;
     _errorMessage = null;
+    _loadErrorMessage = null;
     notifyListeners();
 
     try {
       _games = await _repository.getGames();
     } catch (e) {
-      _errorMessage = 'ゲーム一覧の取得に失敗しました';
+      _loadErrorMessage = 'ゲーム一覧の取得に失敗しました';
+      _errorMessage = _loadErrorMessage;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -72,6 +106,7 @@ class GameController extends ChangeNotifier {
 
       await _repository.saveGame(newGame);
       _games = await _repository.getGames();
+      _loadErrorMessage = null;
       return newGame;
     } catch (e) {
       _errorMessage = 'ゲームの保存に失敗しました';
@@ -109,6 +144,7 @@ class GameController extends ChangeNotifier {
 
       await _repository.updateGame(updatedGame);
       _games = await _repository.getGames();
+      _loadErrorMessage = null;
       return updatedGame;
     } catch (e) {
       _errorMessage = 'ゲームの更新に失敗しました';

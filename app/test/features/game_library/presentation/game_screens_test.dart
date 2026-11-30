@@ -10,21 +10,33 @@ import 'package:app/features/game_library/presentation/game_shelf_screen.dart';
 
 class _MemoryGameRepository implements GameRepository {
   final _games = <String, Game>{};
+  bool failOnGetGames = false;
+  bool failOnSaveOrUpdate = false;
 
   @override
-  Future<List<Game>> getGames() async =>
-      _games.values.toList().reversed.toList();
+  Future<List<Game>> getGames() async {
+    if (failOnGetGames) {
+      throw Exception('DB読み込みエラー');
+    }
+    return _games.values.toList().reversed.toList();
+  }
 
   @override
   Future<Game?> getGameById(String id) async => _games[id];
 
   @override
   Future<void> saveGame(Game game) async {
+    if (failOnSaveOrUpdate) {
+      throw Exception('DB保存エラー');
+    }
     _games[game.id] = game;
   }
 
   @override
   Future<void> updateGame(Game game) async {
+    if (failOnSaveOrUpdate) {
+      throw Exception('DB更新エラー');
+    }
     if (!_games.containsKey(game.id)) {
       throw StateError('更新対象が存在しません: ${game.id}');
     }
@@ -349,6 +361,266 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('ゲーム棚'), findsOneWidget);
       expect(find.text('終了／断念'), findsOneWidget);
+    });
+
+    test(
+      'UT-13: GameController のタイトル検索・解除は元データを改変せず、読み込み失敗時も既存一覧を保持する',
+      () async {
+        final g1 = Game.create(
+          id: 'ctrl-1',
+          title: '遺跡のエコーズ',
+          platform: 'Switch',
+          playStatus: PlayStatus.playing,
+          createdAt: DateTime(2026, 12, 1, 10, 0),
+        );
+        final g2 = Game.create(
+          id: 'ctrl-2',
+          title: '潮の町と塔の物語',
+          platform: 'PS5',
+          playStatus: PlayStatus.notStarted,
+          createdAt: DateTime(2026, 12, 1, 11, 0),
+        );
+        await repository.saveGame(g1);
+        await repository.saveGame(g2);
+        await controller.loadGames();
+
+        expect(controller.games.map((g) => g.id).toList(), [
+          'ctrl-2',
+          'ctrl-1',
+        ]);
+        expect(controller.filteredGames.map((g) => g.id).toList(), [
+          'ctrl-2',
+          'ctrl-1',
+        ]);
+        expect(controller.isSearching, isFalse);
+
+        // 絞り込み
+        controller.updateSearchQuery('エコーズ');
+        expect(controller.isSearching, isTrue);
+        expect(controller.filteredGames.map((g) => g.id).toList(), ['ctrl-1']);
+        // 元の games は件数・順序ともに変化しない
+        expect(controller.games.map((g) => g.id).toList(), [
+          'ctrl-2',
+          'ctrl-1',
+        ]);
+
+        // 検索解除で全件・元順序に戻る
+        controller.clearSearchQuery();
+        expect(controller.isSearching, isFalse);
+        expect(controller.filteredGames.map((g) => g.id).toList(), [
+          'ctrl-2',
+          'ctrl-1',
+        ]);
+
+        // 登録/更新エラーは loadErrorMessage へ波及しない
+        repository.failOnSaveOrUpdate = true;
+        final failedRegister = await controller.registerGame(title: '保存失敗テスト');
+        expect(failedRegister, isNull);
+        expect(controller.errorMessage, 'ゲームの保存に失敗しました');
+        expect(controller.loadErrorMessage, isNull);
+        repository.failOnSaveOrUpdate = false;
+
+        // 再読み込み失敗時も既存データを保持し、loadErrorMessage が設定される
+        repository.failOnGetGames = true;
+        await controller.loadGames();
+        expect(controller.loadErrorMessage, 'ゲーム一覧の取得に失敗しました');
+        expect(controller.errorMessage, 'ゲーム一覧の取得に失敗しました');
+        expect(controller.games.map((g) => g.id).toList(), [
+          'ctrl-2',
+          'ctrl-1',
+        ]);
+      },
+    );
+
+    testWidgets(
+      'WT-10: SC-03 一覧表示・タイトル検索（一致/解除）・プレイ状態バッジ・詳細画面遷移が動作し、承認外チップは表示されない',
+      (tester) async {
+        await repository.saveGame(
+          Game.create(
+            id: 'shelf-1',
+            title: '遺跡のエコーズ',
+            platform: 'Nintendo Switch',
+            playStatus: PlayStatus.playing,
+          ),
+        );
+        await repository.saveGame(
+          Game.create(
+            id: 'shelf-2',
+            title: '潮の町と塔の物語',
+            platform: 'PS5',
+            playStatus: PlayStatus.paused,
+          ),
+        );
+        await controller.loadGames();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: GameShelfScreen(controller: controller),
+          ),
+        );
+
+        // 通常一覧とプレイ状態バッジ
+        expect(find.text('ゲーム棚'), findsOneWidget);
+        expect(find.text('遺跡のエコーズ'), findsOneWidget);
+        expect(find.text('潮の町と塔の物語'), findsOneWidget);
+        expect(find.text('プレイ中'), findsOneWidget);
+        expect(find.text('中断中'), findsOneWidget);
+
+        // 承認外の状態別絞り込みチップ（「すべて」等）は表示されない
+        expect(find.text('すべて'), findsNothing);
+
+        // タイトル検索で絞り込み
+        await tester.enterText(
+          find.byKey(const Key('game_search_input')),
+          'エコーズ',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('遺跡のエコーズ'), findsOneWidget);
+        expect(find.text('潮の町と塔の物語'), findsNothing);
+        expect(find.text('プレイ中'), findsOneWidget);
+        expect(
+          find.byKey(const Key('game_search_clear_button')),
+          findsOneWidget,
+        );
+
+        // 絞り込み状態から詳細画面（SC-05）へ遷移して戻れる
+        await tester.tap(find.text('遺跡のエコーズ'));
+        await tester.pumpAndSettle();
+        expect(find.text('ゲーム詳細'), findsOneWidget);
+        expect(find.text('遺跡のエコーズ'), findsOneWidget);
+        expect(find.text('プレイ中'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('game_detail_back_button')));
+        await tester.pumpAndSettle();
+
+        // クリアボタンで検索解除すると全件一覧に戻る
+        await tester.tap(find.byKey(const Key('game_search_clear_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('遺跡のエコーズ'), findsOneWidget);
+        expect(find.text('潮の町と塔の物語'), findsOneWidget);
+      },
+    );
+
+    testWidgets('WT-11: 検索結果0件時に登録0件と異なる空状態と解除操作が表示され、解除で全件一覧に戻る', (
+      tester,
+    ) async {
+      await repository.saveGame(
+        Game.create(
+          id: 'shelf-3',
+          title: '夜の図書塔',
+          platform: 'Steam',
+          playStatus: PlayStatus.completed,
+        ),
+      );
+      await controller.loadGames();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameShelfScreen(controller: controller),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('game_search_input')),
+        '存在しないタイトル',
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('empty_search_result_message')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('empty_shelf_message')), findsNothing);
+      expect(find.text('「存在しないタイトル」に一致するゲームが見つかりません'), findsOneWidget);
+
+      // 「検索を解除」ボタンで全件一覧へ戻る
+      await tester.tap(find.byKey(const Key('empty_search_clear_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('empty_search_result_message')),
+        findsNothing,
+      );
+      expect(find.text('夜の図書塔'), findsOneWidget);
+      expect(controller.searchQuery, isEmpty);
+    });
+
+    testWidgets('WT-12: 読み込みエラー時に原因と再試行操作が表示され、再試行で一覧へ復旧できる', (tester) async {
+      repository.failOnGetGames = true;
+      await controller.loadGames();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameShelfScreen(controller: controller),
+        ),
+      );
+
+      expect(find.byKey(const Key('shelf_error_state')), findsOneWidget);
+      expect(find.text('ゲーム一覧の取得に失敗しました'), findsOneWidget);
+      expect(find.byKey(const Key('shelf_retry_button')), findsOneWidget);
+
+      // 障害解消後に再試行すると一覧表示へ復旧する
+      repository.failOnGetGames = false;
+      await repository.saveGame(
+        Game.create(
+          id: 'retry-1',
+          title: '風の草原のレシピ',
+          platform: 'Nintendo Switch',
+          playStatus: PlayStatus.notStarted,
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('shelf_retry_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shelf_error_state')), findsNothing);
+      expect(find.text('風の草原のレシピ'), findsOneWidget);
+
+      // 既存データ保持中かつ検索結果0件の状態で再読み込み失敗してもエラーバナーと再試行ボタンが表示される
+      await tester.enterText(
+        find.byKey(const Key('game_search_input')),
+        '一致しない語',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('empty_search_result_message')),
+        findsOneWidget,
+      );
+
+      repository.failOnGetGames = true;
+      await controller.loadGames();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shelf_error_banner')), findsOneWidget);
+      expect(
+        find.byKey(const Key('empty_search_result_message')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('shelf_retry_button')), findsOneWidget);
+
+      // バナーの再試行でエラーが解消し既存データが維持される
+      repository.failOnGetGames = false;
+      await tester.tap(find.byKey(const Key('shelf_retry_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shelf_error_banner')), findsNothing);
+      expect(controller.games.length, 1);
+
+      // 検索解除後、登録・更新失敗エラーが SC-03 の読み込みエラーバナーへ漏れないこと
+      await tester.tap(find.byKey(const Key('empty_search_clear_button')));
+      await tester.pumpAndSettle();
+      repository.failOnSaveOrUpdate = true;
+      await controller.registerGame(title: '失敗テスト');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('shelf_error_banner')), findsNothing);
+      expect(find.byKey(const Key('shelf_error_state')), findsNothing);
+      expect(find.text('風の草原のレシピ'), findsOneWidget);
     });
   });
 }

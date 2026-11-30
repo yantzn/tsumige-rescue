@@ -85,5 +85,44 @@ void main() {
       // 未知値のフォールバック
       expect(PlayStatus.fromString('unknown_status'), PlayStatus.notStarted);
     });
+
+    test(
+      'UT-12: matchesTitleQuery は空文字/空白で全一致し、部分一致・大小文字非区別・特殊文字リテラル一致を正しく判定する',
+      () {
+        final jpGame = Game.create(
+          id: 'search-1',
+          title: '遺跡のエコーズ 100%_完全版',
+          platform: 'Nintendo Switch',
+        );
+        final enGame = Game.create(
+          id: 'search-2',
+          title: 'Hollow Knight: Silksong',
+          platform: 'Steam',
+        );
+
+        // 空文字・空白のみは全件一致
+        expect(jpGame.matchesTitleQuery(''), isTrue);
+        expect(jpGame.matchesTitleQuery('   '), isTrue);
+
+        // 前方・中間・後方一致（前後空白トリム含む）
+        expect(jpGame.matchesTitleQuery('遺跡'), isTrue);
+        expect(jpGame.matchesTitleQuery('エコーズ'), isTrue);
+        expect(jpGame.matchesTitleQuery('完全版'), isTrue);
+        expect(jpGame.matchesTitleQuery('  エコーズ  '), isTrue);
+
+        // 不一致
+        expect(jpGame.matchesTitleQuery('ドラゴンクエスト'), isFalse);
+
+        // 英字大小文字非区別
+        expect(enGame.matchesTitleQuery('hollow'), isTrue);
+        expect(enGame.matchesTitleQuery('SILKSONG'), isTrue);
+        expect(enGame.matchesTitleQuery('zelda'), isFalse);
+
+        // SQL LIKE ワイルドカード相当の特殊文字（%、_）もリテラルとして安全照合
+        expect(jpGame.matchesTitleQuery('100%_'), isTrue);
+        expect(enGame.matchesTitleQuery('%'), isFalse);
+        expect(enGame.matchesTitleQuery('_'), isFalse);
+      },
+    );
   });
 }
