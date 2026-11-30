@@ -1,19 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:app/features/game_library/data/local_game_repository.dart';
 import 'package:app/features/game_library/domain/game.dart';
+import 'package:app/features/game_library/domain/game_repository.dart';
 import 'package:app/features/game_library/presentation/game_controller.dart';
 import 'package:app/features/game_library/presentation/game_detail_screen.dart';
 import 'package:app/features/game_library/presentation/game_form_screen.dart';
 import 'package:app/features/game_library/presentation/game_shelf_screen.dart';
 
+class _MemoryGameRepository implements GameRepository {
+  final _games = <String, Game>{};
+
+  @override
+  Future<List<Game>> getGames() async =>
+      _games.values.toList().reversed.toList();
+
+  @override
+  Future<Game?> getGameById(String id) async => _games[id];
+
+  @override
+  Future<void> saveGame(Game game) async {
+    _games[game.id] = game;
+  }
+}
+
 void main() {
   group('Game Library UI Widget Tests', () {
-    late LocalGameRepository repository;
+    late _MemoryGameRepository repository;
     late GameController controller;
 
     setUp(() {
-      repository = LocalGameRepository();
+      repository = _MemoryGameRepository();
       controller = GameController(repository: repository);
     });
 

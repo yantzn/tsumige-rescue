@@ -14,7 +14,7 @@
 ## 2. システム構成・配置
 - **アプリ配置先**: `app/`（AEP基盤ファイル `ai-engineering-platform/` 等と共存）
 - **対象プラットフォーム**: Android先行（API 29+）、iOS後続
-- **開発言語・SDK**: Flutter / Dart
+- **開発言語・SDK**: Flutter 3.38.6 / Dart 3.10.7（ローカルと製品CIで同じFlutter版を使用）
 - **アーキテクチャ**: Feature-first + MVVM
   - `presentation`: 画面・UIコンポーネント・ViewModel/Controller
   - `domain`: エンティティ・リポジトリインターフェース

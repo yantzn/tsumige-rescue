@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import '../domain/game.dart';
 import '../domain/game_repository.dart';
 
@@ -51,7 +52,7 @@ class GameController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final id = DateTime.now().microsecondsSinceEpoch.toString();
+      final id = const Uuid().v4();
       final newGame = Game.create(
         id: id,
         title: trimmedTitle,
