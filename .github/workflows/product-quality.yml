@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'app/**'
+      - 'docs/designs/game-library/**'
       - '.github/workflows/product-quality.yml'
   push:
     branches: [main]
     paths:
       - 'app/**'
+      - 'docs/designs/game-library/**'
       - '.github/workflows/product-quality.yml'
 
 permissions:

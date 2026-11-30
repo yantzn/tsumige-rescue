@@ -1,6 +1,6 @@
 # TMGR-414 設計パッケージ
 
-`docs/designs/TMGR-XX/` に以下の文書を置く。見出しを追跡表の参照先に使う。
+`docs/designs/<領域>/<機能>/` に以下の文書を置く。見出しなどの参照行を追跡表の参照先に使い、チケットキーと要件IDを本文に記載する。
 
 | 文書 | 必須項目 |
 | --- | --- |
@@ -27,4 +27,4 @@
 }
 ```
 
-要件分析で照合したID一覧を、追跡表から独立したJSON配列（例 `["REQ-01"]`）として用意し、`python ai-engineering-platform/scripts/validate_design.py docs/designs/TMGR-XX --approved-ids <要件ID一覧>` を実行する。判定は参照の構造と文書の有無に対するもの。設計内容・ADR・要件の正しさは設計レビューで確認する。指摘修正後は独立した修正検証と設計レビューを再実施する。
+要件分析で照合したID一覧を、追跡表から独立したJSON配列（例 `["REQ-01"]`）として用意し、`python ai-engineering-platform/scripts/validate_design.py docs/designs/game-library/manual-registration --approved-ids <要件ID一覧>` のように対象の機能フォルダを指定する。判定は参照の構造と文書の有無に対するもの。設計内容・ADR・要件の正しさは設計レビューで確認する。指摘修正後は独立した修正検証と設計レビューを再実施する。

@@ -15,7 +15,7 @@ AntigravityのAgent Skillsを使用する。従来型・Dynamic Workflows、Code
 Flutter/Dart、Android先行、iOS後続、ローカルファースト。Feature-first MVVM、Riverpod、Repository抽象、Drift/SQLiteはPoC・ADRで確定する候補。ViewはSQL・ファイルを直接操作せず、DomainはFlutter/Driftに依存しない。失敗時もゲーム記録と元写真を保護する。
 
 ## 変更と品質ゲート
-TMGRキーをブランチ・コミット・PR・docs/designs/TMGR-XX/に記載する。設計とコードを同一PRで更新する。要件変更・範囲拡大は承認を得る。
+TMGRキーをブランチ・コミット・PRと設計書本文に記載する。製品設計は docs/designs/<領域>/<機能>/ に置き、同じ機能の後続変更も既存の設計書を更新する。設計とコードを同一PRで更新する。要件変更・範囲拡大は承認を得る。
 指摘にはID、重要度P0〜P3、箇所、根拠、影響、修正案、回帰テスト、状態を記録する。P0/P1未解決または必須CI失敗ならマージしない。修正後は独立再レビューを必須とし、同一指摘の修正が2回失敗したら停止する。
 
 ## セキュリティ
