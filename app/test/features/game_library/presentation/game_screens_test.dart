@@ -68,6 +68,8 @@ void main() {
       );
 
       final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
       await tester.tap(saveButton);
       await tester.pumpAndSettle();
 
@@ -90,6 +92,8 @@ void main() {
       );
 
       final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
       await tester.tap(saveButton);
       await tester.pumpAndSettle();
 
@@ -123,7 +127,7 @@ void main() {
       expect(find.text('2026/11/29 10:00'), findsOneWidget);
     });
 
-    testWidgets('WT-06: 古書調共通テーマの配色・タップ領域・エラー表示スタイルが手動登録画面に適用される', (
+    testWidgets('WT-06: SC-04基準の古書調テーマ・構成・タップ領域・エラー表示スタイルが手動登録画面に適用される', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -139,8 +143,28 @@ void main() {
         theme.scaffoldBackgroundColor,
         AntiqueBookColors.parchmentBackground,
       );
+      expect(theme.appBarTheme.backgroundColor, AntiqueBookColors.paperSurface);
       expect(theme.colorScheme.primary, AntiqueBookColors.leatherPrimary);
       expect(theme.colorScheme.error, AntiqueBookColors.crimsonError);
+
+      // SC-04 準拠のヘッダー・導入見出し・案内文・リボン・表紙枠・外部ラベル
+      expect(find.text('SC-04'), findsOneWidget);
+      expect(find.text('新しいゲームを登録'), findsOneWidget);
+      expect(find.text('あなたのゲーム棚に、一冊を加えよう。'), findsOneWidget);
+      expect(find.text('ゲームの登録'), findsOneWidget);
+      expect(find.text('タイトル（必須）'), findsOneWidget);
+      expect(find.text('プラットフォーム'), findsOneWidget);
+      expect(find.text('プレイ状態'), findsOneWidget);
+
+      final coverFrame = find.byKey(const Key('game_form_cover_placeholder'));
+      expect(coverFrame, findsOneWidget);
+      expect(tester.getSize(coverFrame), const Size(204, 204));
+
+      final backButtonFinder = find.byKey(const Key('game_form_back_button'));
+      expect(backButtonFinder, findsOneWidget);
+      expect(find.byTooltip('戻る'), findsOneWidget);
+      expect(tester.getSize(backButtonFinder).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(backButtonFinder).height, greaterThanOrEqualTo(48));
 
       final saveButtonFinder = find.byKey(const Key('game_form_save_button'));
       final cancelButtonFinder = find.byKey(
@@ -159,55 +183,12 @@ void main() {
           ?.resolve(<WidgetState>{});
       expect(resolvedSaveBg, AntiqueBookColors.leatherPrimary);
 
+      await tester.ensureVisible(saveButtonFinder);
       await tester.tap(saveButtonFinder);
       await tester.pumpAndSettle();
 
       final errorText = tester.widget<Text>(find.text('タイトルを入力してください'));
       expect(errorText.style?.color, AntiqueBookColors.crimsonError);
     });
-
-    testWidgets(
-      'WT-06: 古書調共通テーマの配色・タップ領域・エラー表示スタイルが手動登録画面に適用される',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: AntiqueBookTheme.lightTheme,
-            home: GameFormScreen(controller: controller),
-          ),
-        );
-
-        final context = tester.element(find.byType(GameFormScreen));
-        final theme = Theme.of(context);
-        expect(
-          theme.scaffoldBackgroundColor,
-          AntiqueBookColors.parchmentBackground,
-        );
-        expect(theme.colorScheme.primary, AntiqueBookColors.leatherPrimary);
-        expect(theme.colorScheme.error, AntiqueBookColors.crimsonError);
-
-        final saveButtonFinder = find.byKey(const Key('game_form_save_button'));
-        final cancelButtonFinder = find.byKey(
-          const Key('game_form_cancel_button'),
-        );
-        final titleInputFinder = find.byKey(const Key('game_title_input'));
-
-        expect(tester.getSize(saveButtonFinder).height, greaterThanOrEqualTo(48));
-        expect(
-          tester.getSize(cancelButtonFinder).height,
-          greaterThanOrEqualTo(48),
-        );
-        expect(tester.getSize(titleInputFinder).height, greaterThanOrEqualTo(52));
-
-        final resolvedSaveBg = theme.elevatedButtonTheme.style?.backgroundColor
-            ?.resolve(<WidgetState>{});
-        expect(resolvedSaveBg, AntiqueBookColors.leatherPrimary);
-
-        await tester.tap(saveButtonFinder);
-        await tester.pumpAndSettle();
-
-        final errorText = tester.widget<Text>(find.text('タイトルを入力してください'));
-        expect(errorText.style?.color, AntiqueBookColors.crimsonError);
-      },
-    );
   });
 }

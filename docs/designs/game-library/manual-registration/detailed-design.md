@@ -67,57 +67,71 @@ abstract class GameRepository {
    - バリデーション成功 → リポジトリに保存 → `GameDetailScreen`（SC-05）へ遷移（または前画面に戻り再描画）。
 4. `GameShelfScreen` で登録済みカードをタップ → `GameDetailScreen`（SC-05）へ遷移。
 
-## 5. 古書調デザイン詳細仕様（TMGR-79）
+## 5. 古書調デザイン詳細仕様（TMGR-79 / SC-04基準）
 <!-- trace: AC-TMGR-79-1: detailed-design -->
+
+- **参照プレビュー**: `docs/designs/asset-reference/screens/gameForm.webp`（SC-04）
+- **参照素材（未承認）**: `docs/designs/asset-reference/sc-04-cover-preview.webp`（本番同梱は承認待ち。`app/assets/` への配置・`pubspec.yaml` 登録は行わない）
 
 ### 5.1 配色トークン（`AntiqueBookColors`）
 | トークン | HEX | 用途 | コントラスト設計（WCAG AA 4.5:1 以上） |
 | --- | --- | --- | --- |
 | `parchmentBackground` | `#F5EFE0` | 画面全体背景（羊皮紙ベース） | `inkPrimary` と 約13.2:1 |
-| `paperSurface` | `#FBF7EE` | フォームカード・入力欄背景（明るい紙面） | `inkPrimary` と 約14.2:1 |
-| `agedPaperSurface` | `#EAE0CA` | 見出しリボン・控えめな装飾背景 | `inkPrimary` と 約11.4:1 |
-| `inkPrimary` | `#2E241B` | 本文・入力文字・見出し（濃茶インク） | 高視認性 |
-| `inkSecondary` | `#5E4D3B` | ラベル・ヒント・補助説明（茶インク） | `paperSurface` と 約7.5:1 |
-| `leatherPrimary` | `#6E3F24` | 主ボタン背景・フォーカス枠・AppBar（革装丁） | `onLeather` (`#FFFBF2`) と 約7.9:1 |
-| `onLeather` | `#FFFBF2` | 主ボタン・AppBar上の文字 | 高視認性 |
-| `antiqueGold` | `#B28A47` | 見出しリボン枠・アクセント線 | 装飾用途 |
-| `borderDefault` | `#C7B697` | 入力欄通常枠・カード外枠（紙の縁） | 明確な境界視認 |
+| `paperSurface` | `#FBF7EE` | ヘッダー背景・フォームカード・入力欄・表紙枠背景（明るい紙面） | `inkPrimary` と 約14.2:1 |
+| `agedPaperSurface` | `#EAE0CA` | 表紙枠内側プレースホルダー等の控えめな古紙背景 | `inkPrimary` と 約11.4:1 |
+| `inkPrimary` | `#2E241B` | ヘッダータイトル・導入見出し・外部ラベル・入力文字（濃茶インク） | 高視認性 |
+| `inkSecondary` | `#5E4D3B` | 案内文・ヒント・補助説明・画面ID表記（茶インク） | `paperSurface` と 約7.5:1 |
+| `leatherPrimary` | `#6E3F24` | 主ボタン背景・フォーカス枠・FAB（革装丁） | `onLeather` (`#FFFBF2`) と 約8.5:1 |
+| `ribbonLeather` | `#7D4E2D` | フォーム左上リボン「ゲームの登録」背景（暖色の革茶） | `onLeather` (`#FFFBF2`) と 約6.4:1 |
+| `onLeather` | `#FFFBF2` | 主ボタン・リボン上の文字 | 高視認性 |
+| `antiqueGold` | `#9A7B4F` | 導入キッカー `✦ MY ADVENTURE MEMORIES`・ヘッダー下線アクセント | `parchmentBackground` と視認性確保 |
+| `borderDefault` | `#C7B697` | 入力欄通常枠・カード外枠・戻るボタン枠・表紙枠（紙の縁） | 明確な境界視認 |
 | `crimsonError` | `#A62C2B` | 必須項目エラー文字・エラー枠・失敗SnackBar（封蝋の深紅） | `paperSurface` と 約6.5:1、`parchmentBackground` と 約6.1:1 |
 | `errorSurface` | `#F8E5E3` | エラー時の補助強調背景 | `crimsonError` と 約5.6:1 |
-| `disabledSurface` | `#E3D9C6` | 無効ボタン背景 | `disabledText` (`#8B7B65`) と区別可能 |
+| `disabledSurface` | `#E3D9C6` | 無効ボタン背景 | 状態識別可能 |
+| `disabledText` | `#8B7B65` | 無効ボタン文字・保存中インジケータ | 無効状態識別用 |
 
 ### 5.2 文字・タイポグラフィ
-- AppBarタイトル: `19sp` / `FontWeight.w700` / `letterSpacing: 0.8` / `onLeather`
-- フォーム見出しリボン: `16sp` / `FontWeight.w700` / `letterSpacing: 0.6` / `inkPrimary`
-- 入力欄ラベル: `14sp` / `FontWeight.w600` / `inkSecondary`（フォーカス時は `leatherPrimary`、エラー時は `crimsonError`）
+- ヘッダータイトル: `18sp` / `FontWeight.w700` / `letterSpacing: 0.6` / `inkPrimary`（中央寄せ）
+- ヘッダー画面ID（`SC-04`）: `11sp` / `FontWeight.w600` / `letterSpacing: 1.0` / `inkSecondary`
+- 導入キッカー（`✦ MY ADVENTURE MEMORIES`）: `11sp` / `FontWeight.w700` / `letterSpacing: 1.4` / `antiqueGold`
+- 導入見出し（`新しいゲームを登録`）: `24sp` / `FontWeight.w700` / `letterSpacing: 0.6` / `inkPrimary`
+- 案内文（`あなたのゲーム棚に、一冊を加えよう。`）: `14sp` / `FontWeight.w400` / `inkSecondary`
+- フォーム左上リボン（`ゲームの登録`）: `13sp` / `FontWeight.w700` / `letterSpacing: 0.6` / `onLeather`
+- 入力欄外部ラベル（`タイトル（必須）` 等）: `14sp` / `FontWeight.w700` / `inkPrimary`
 - 入力テキスト: `16sp` / `FontWeight.w500` / `inkPrimary`
 - ヒントテキスト: `14sp` / `FontWeight.w400` / `inkSecondary`
 - エラーテキスト: `13sp` / `FontWeight.w600` / `crimsonError`
 - ボタンラベル: `15sp` / `FontWeight.w700` / `letterSpacing: 0.6`
 
-### 5.3 余白・角丸・タップ領域・キーボード操作
-- 画面外側余白: `horizontal: 16dp, vertical: 20dp`
-- フォームカード内側余白: `20dp`、外枠 `1.2dp` (`borderDefault`)、角丸 `12dp`
-- 見出しリボン: 背景 `agedPaperSurface`、枠線 `antiqueGold` (`1.0dp`)、左側に控えめな本アイコン（`Icons.menu_book_outlined`）
-- 入力フィールド間隔: `20dp`、ボタン群との間隔: `28dp`
-- 入力欄・ドロップダウン: 角丸 `8dp`、`contentPadding: horizontal 14dp / vertical 16dp`（高さ 52dp 以上）
-- ボタン（「登録する」「キャンセル」）: 角丸 `8dp`、`minimumSize: Size(0, 48)`（高さ 48dp 以上を保証）
-- キーボード表示時: `SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag)` により、キーボード表示中でも全入力欄・エラーメッセージ・保存ボタンへスクロールして操作可能とする。
+### 5.3 余白・角丸・表紙枠・タップ領域・キーボード操作
+- **明るい紙色ヘッダー**: 背景 `paperSurface`、下枠線 `1.2dp` (`borderDefault`)、左側に角丸 `10dp` の戻るボタン枠（タップ領域 48dp×48dp）、中央に「ゲーム登録」＋「SC-04」、右側はバランス用余白（ホーム遷移ボタンは今回対象外）。
+- **導入エリア**: 画面外側余白 `horizontal: 16dp, top: 16dp, bottom: 24dp`。キッカー → `6dp` → 見出し → `8dp` → 案内文 → `18dp` → フォームカード。
+- **フォームカード**: 背景 `paperSurface`、内側余白 `20dp`、外枠 `1.2dp` (`borderDefault`)、角丸 `16dp`、控えめな影。
+- **左上リボン**: カード内左上に配置。背景 `ribbonLeather`、内側余白 `horizontal: 16dp, vertical: 7dp`、角丸（右上のみ `14dp`、他 `4dp`）、下辺に控えめな影。
+- **表紙枠（承認待ちプレースホルダー）**: カード中央に配置。寸法 `204dp × 204dp`（SC-04 プレビューの正方形比率・幅比率準拠）、外枠 `paperSurface`＋`borderDefault` (`1.2dp`)＋影、内側余白 `10dp`。未承認のため画像は組み込まず、`agedPaperSurface` の枠内に本アイコンと「表紙イメージ（承認待ち）」を表示する。
+- **入力欄と外部ラベル**: 外部ラベルと入力欄の間隔 `8dp`、各項目ブロック間隔 `18dp`、ボタン群との間隔 `24dp`。入力欄・ドロップダウンは角丸 `10dp`、`contentPadding: horizontal 14dp / vertical 16dp`（高さ 52dp 以上）。
+- **ボタン（「登録する」「キャンセル」）**: 角丸 `10dp`、`minimumSize: Size(0, 48)`（高さ 48dp 以上を保証）。
+- **キーボード操作**: `SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag)` により、キーボード表示中でも全入力欄・エラーメッセージ・保存ボタンへスクロールして操作可能とする。
 
 ### 5.4 コンポーネント表示状態
 | 部品 | 通常状態 | フォーカス / 操作状態 | エラー / 無効状態 |
 | --- | --- | --- | --- |
-| タイトル・プラットフォーム入力欄 | 背景 `paperSurface`、枠線 `borderDefault` (`1.2dp`) | 枠線 `leatherPrimary` (`2.0dp`) | エラー時: 枠線 `crimsonError` (`1.8dp` / フォーカス時 `2.2dp`)、直下に「タイトルを入力してください」を `crimsonError` で表示 |
-| プレイ状態ドロップダウン | 背景 `paperSurface`、枠線 `borderDefault` (`1.2dp`)、メニュー背景 `paperSurface` | 枠線 `leatherPrimary` (`2.0dp`) | 保存中は変更不可 |
+| ヘッダー戻るボタン | 背景 `paperSurface`、枠線 `borderDefault` (`1.2dp`)、`<` アイコン `inkPrimary` | 押下時リップル、前画面へ戻る | — |
+| タイトル・プラットフォーム入力欄 | 上部に外部ラベル `inkPrimary`、入力欄背景 `paperSurface`、枠線 `borderDefault` (`1.2dp`) | 枠線 `leatherPrimary` (`2.0dp`) | エラー時: 枠線 `crimsonError` (`1.8dp` / フォーカス時 `2.2dp`)、直下に「タイトルを入力してください」を `crimsonError` で表示 |
+| プレイ状態ドロップダウン | 上部に外部ラベル `inkPrimary`、背景 `paperSurface`、枠線 `borderDefault` (`1.2dp`)、メニュー背景 `paperSurface` | 枠線 `leatherPrimary` (`2.0dp`) | 保存中は変更不可 |
 | 保存ボタン（「登録する」） | 背景 `leatherPrimary`、文字 `onLeather`、高さ 48dp+ | 押下時リップル強調 | 保存中（無効）: 背景 `disabledSurface`、インジケータ表示、二重送信防止 |
 | キャンセルボタン | 背景 `paperSurface`、枠線 `leatherPrimary` (`1.2dp`)、文字 `leatherPrimary`、高さ 48dp+ | 押下時リップル強調 | 保存中（無効）: 操作不可 |
 | 通知（SnackBar） | 成功時: `leatherPrimary` 背景 + `onLeather` 文字 | — | 失敗時: `crimsonError` 背景 + `onLeather` 文字、フォーム入力内容を保持 |
 
-### 5.5 画像素材の扱い
-- 画像素材の新規生成は対象外とする。将来的に羊皮紙テクスチャや装飾画像を導入する場合は、コントラストを損なわない透過度・解像度仕様を別途定義してレビューする。
+### 5.5 画像素材の扱いとモック差分
+- 表紙風イラスト（`docs/designs/asset-reference/sc-04-cover-preview.webp`）は同梱未承認のため、今回は枠の寸法と中央配置のみを実装し、画像の組み込みは承認待ちとする。承認後に `app/assets/` へ配置し `pubspec.yaml` へ登録する。
+- SC-04 モックに含まれる「ジャンル（モック表示項目）」「下部4ナビ」「ヘッダー右のホームボタン」「編集・削除機能」は TMGR-79（FR-G01 手動登録）の対象外とする。
+- SC-04 モックのプラットフォームは選択式だが、既存仕様・テストとの互換性を維持するためテキスト入力欄（自由入力）を継続する。
 
 ## 6. 変更履歴
 | 日付 | チケット | 内容 |
 | --- | --- | --- |
 | 2026-11-29 | TMGR-40 | 初版作成（モジュール構成・ドメイン・バリデーション・画面遷移） |
 | 2026-11-30 | TMGR-79 | 古書調共通テーマ（`AntiqueBookTheme`）の配色・文字・余白・入力欄/ボタン/エラー状態仕様を追加 |
+| 2026-11-30 | TMGR-79 | SC-04 プレビュー基準（明るい紙色ヘッダー・導入見出し/案内文・左上リボン・表紙枠承認待ち・外部ラベル配置・モック対象外整理）に更新 |

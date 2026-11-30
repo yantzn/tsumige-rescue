@@ -1,32 +1,35 @@
 import 'package:flutter/material.dart';
 
-/// 古書調デザインの共通配色トークン（TMGR-79）
+/// 古書調デザインの共通配色トークン（TMGR-79 / SC-04基準）
 abstract final class AntiqueBookColors {
   /// 画面全体背景（羊皮紙ベース）
   static const Color parchmentBackground = Color(0xFFF5EFE0);
 
-  /// フォームカード・入力欄背景（明るい紙面）
+  /// ヘッダー・フォームカード・入力欄・表紙枠背景（明るい紙面）
   static const Color paperSurface = Color(0xFFFBF7EE);
 
-  /// 見出しリボン・控えめな装飾背景
+  /// 表紙枠内側プレースホルダー等の控えめな古紙背景
   static const Color agedPaperSurface = Color(0xFFEAE0CA);
 
-  /// 本文・入力文字・見出し（濃茶インク）
+  /// ヘッダータイトル・導入見出し・外部ラベル・入力文字（濃茶インク）
   static const Color inkPrimary = Color(0xFF2E241B);
 
-  /// ラベル・ヒント・補助説明（茶インク）
+  /// 案内文・ヒント・補助説明・画面ID表記（茶インク）
   static const Color inkSecondary = Color(0xFF5E4D3B);
 
-  /// 主ボタン背景・フォーカス枠・AppBar（革装丁）
+  /// 主ボタン背景・フォーカス枠・FAB（革装丁）
   static const Color leatherPrimary = Color(0xFF6E3F24);
 
-  /// 主ボタン・AppBar上の文字
+  /// フォーム左上リボン「ゲームの登録」背景（暖色の革茶）
+  static const Color ribbonLeather = Color(0xFF7D4E2D);
+
+  /// 主ボタン・リボン上の文字
   static const Color onLeather = Color(0xFFFFFBF2);
 
-  /// 見出しリボン枠・アクセント線
-  static const Color antiqueGold = Color(0xFFB28A47);
+  /// 導入キッカー・アクセント線
+  static const Color antiqueGold = Color(0xFF9A7B4F);
 
-  /// 入力欄通常枠・カード外枠（紙の縁）
+  /// 入力欄通常枠・カード外枠・戻るボタン枠・表紙枠（紙の縁）
   static const Color borderDefault = Color(0xFFC7B697);
 
   /// 必須項目エラー文字・エラー枠・失敗SnackBar（封蝋の深紅）
@@ -38,11 +41,11 @@ abstract final class AntiqueBookColors {
   /// 無効ボタン背景
   static const Color disabledSurface = Color(0xFFE3D9C6);
 
-  /// 無効ボタン文字
+  /// 無効ボタン文字・保存中インジケータ
   static const Color disabledText = Color(0xFF8B7B65);
 }
 
-/// アプリ全体で使用する古書調テーマ定義（TMGR-79）
+/// アプリ全体で使用する古書調テーマ定義（TMGR-79 / SC-04基準）
 abstract final class AntiqueBookTheme {
   static ThemeData get lightTheme {
     const colorScheme = ColorScheme.light(
@@ -61,12 +64,34 @@ abstract final class AntiqueBookTheme {
     );
 
     final baseBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       borderSide: const BorderSide(
         color: AntiqueBookColors.borderDefault,
         width: 1.2,
       ),
     );
+
+    final stateLabelStyle = WidgetStateTextStyle.resolveWith((states) {
+      if (states.contains(WidgetState.error)) {
+        return const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AntiqueBookColors.crimsonError,
+        );
+      }
+      if (states.contains(WidgetState.focused)) {
+        return const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AntiqueBookColors.leatherPrimary,
+        );
+      }
+      return const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: AntiqueBookColors.inkSecondary,
+      );
+    });
 
     return ThemeData(
       useMaterial3: true,
@@ -74,22 +99,29 @@ abstract final class AntiqueBookTheme {
       scaffoldBackgroundColor: AntiqueBookColors.parchmentBackground,
       canvasColor: AntiqueBookColors.paperSurface,
       appBarTheme: const AppBarTheme(
-        backgroundColor: AntiqueBookColors.leatherPrimary,
-        foregroundColor: AntiqueBookColors.onLeather,
+        backgroundColor: AntiqueBookColors.paperSurface,
+        foregroundColor: AntiqueBookColors.inkPrimary,
+        centerTitle: true,
         elevation: 0,
         scrolledUnderElevation: 0,
+        shape: Border(
+          bottom: BorderSide(
+            color: AntiqueBookColors.borderDefault,
+            width: 1.2,
+          ),
+        ),
         titleTextStyle: TextStyle(
-          fontSize: 19,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-          color: AntiqueBookColors.onLeather,
+          letterSpacing: 0.6,
+          color: AntiqueBookColors.inkPrimary,
         ),
       ),
       cardTheme: CardThemeData(
         color: AntiqueBookColors.paperSurface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           side: const BorderSide(
             color: AntiqueBookColors.borderDefault,
             width: 1.2,
@@ -103,32 +135,8 @@ abstract final class AntiqueBookTheme {
           horizontal: 14,
           vertical: 16,
         ),
-        labelStyle: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: AntiqueBookColors.inkSecondary,
-        ),
-        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
-          if (states.contains(WidgetState.error)) {
-            return const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AntiqueBookColors.crimsonError,
-            );
-          }
-          if (states.contains(WidgetState.focused)) {
-            return const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AntiqueBookColors.leatherPrimary,
-            );
-          }
-          return const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AntiqueBookColors.inkSecondary,
-          );
-        }),
+        labelStyle: stateLabelStyle,
+        floatingLabelStyle: stateLabelStyle,
         hintStyle: const TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w400,
@@ -142,28 +150,28 @@ abstract final class AntiqueBookTheme {
         border: baseBorder,
         enabledBorder: baseBorder,
         disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(
             color: AntiqueBookColors.borderDefault,
             width: 1.0,
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(
             color: AntiqueBookColors.leatherPrimary,
             width: 2.0,
           ),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(
             color: AntiqueBookColors.crimsonError,
             width: 1.8,
           ),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(
             color: AntiqueBookColors.crimsonError,
             width: 2.2,
@@ -190,7 +198,7 @@ abstract final class AntiqueBookTheme {
           ),
           elevation: const WidgetStatePropertyAll(0),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(
@@ -232,7 +240,7 @@ abstract final class AntiqueBookTheme {
             EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(
@@ -258,8 +266,9 @@ abstract final class AntiqueBookTheme {
       ),
       textTheme: const TextTheme(
         headlineSmall: TextStyle(
-          fontSize: 22,
+          fontSize: 24,
           fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
           color: AntiqueBookColors.inkPrimary,
         ),
         titleMedium: TextStyle(
