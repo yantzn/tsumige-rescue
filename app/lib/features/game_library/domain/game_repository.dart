@@ -1,0 +1,13 @@
+import 'game.dart';
+
+/// ゲームリポジトリのインターフェース
+abstract class GameRepository {
+  /// 全ゲームを取得（作成日時の降順）
+  Future<List<Game>> getGames();
+
+  /// IDでゲームを1件取得
+  Future<Game?> getGameById(String id);
+
+  /// ゲームを保存（新規作成または更新）
+  Future<void> saveGame(Game game);
+}

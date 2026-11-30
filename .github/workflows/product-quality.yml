@@ -1,0 +1,47 @@
+name: Product Quality (Flutter)
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'docs/designs/game-library/**'
+      - '.github/workflows/product-quality.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'docs/designs/game-library/**'
+      - '.github/workflows/product-quality.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.6'
+          channel: 'stable'
+          cache: true
+      - name: Install dependencies
+        run: cd app && flutter pub get
+      - name: Dart format check
+        run: cd app && dart format --output=none --set-exit-if-changed .
+      - name: Flutter analyze
+        run: cd app && flutter analyze --fatal-infos
+      - name: Flutter test
+        run: cd app && flutter test
+      - name: Select JDK 17 for Android
+        run: |
+          jdk17="${JAVA_HOME_17_X64:?JDK 17 is unavailable on this runner}"
+          "$jdk17/bin/java" -version
+          flutter config --jdk-dir="$jdk17"
+          echo "JAVA_HOME=$jdk17" >> "$GITHUB_ENV"
+          echo "$jdk17/bin" >> "$GITHUB_PATH"
+      - name: Build Android debug APK
+        run: cd app && flutter build apk --debug
