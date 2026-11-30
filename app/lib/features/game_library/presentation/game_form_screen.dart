@@ -4,11 +4,12 @@ import '../domain/game.dart';
 import 'game_controller.dart';
 import 'game_detail_screen.dart';
 
-/// SC-04: ゲーム登録画面
+/// SC-04: ゲーム登録・編集画面
 class GameFormScreen extends StatefulWidget {
-  const GameFormScreen({super.key, required this.controller});
+  const GameFormScreen({super.key, required this.controller, this.initialGame});
 
   final GameController controller;
+  final Game? initialGame;
 
   @override
   State<GameFormScreen> createState() => _GameFormScreenState();
@@ -20,6 +21,19 @@ class _GameFormScreenState extends State<GameFormScreen> {
   final _platformController = TextEditingController();
   PlayStatus _selectedStatus = PlayStatus.notStarted;
   bool _isSaving = false;
+
+  bool get _isEditing => widget.initialGame != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialGame;
+    if (initial != null) {
+      _titleController.text = initial.title;
+      _platformController.text = initial.platform ?? '';
+      _selectedStatus = initial.playStatus;
+    }
+  }
 
   @override
   void dispose() {
@@ -35,27 +49,46 @@ class _GameFormScreenState extends State<GameFormScreen> {
 
     setState(() => _isSaving = true);
 
-    final savedGame = await widget.controller.registerGame(
-      title: _titleController.text,
-      platform: _platformController.text,
-      playStatus: _selectedStatus,
-    );
+    final Game? savedGame;
+    if (_isEditing) {
+      savedGame = await widget.controller.updateGame(
+        original: widget.initialGame!,
+        title: _titleController.text,
+        platform: _platformController.text,
+        playStatus: _selectedStatus,
+      );
+    } else {
+      savedGame = await widget.controller.registerGame(
+        title: _titleController.text,
+        platform: _platformController.text,
+        playStatus: _selectedStatus,
+      );
+    }
 
     if (!mounted) return;
     setState(() => _isSaving = false);
 
     if (savedGame != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('ゲームを登録しました')));
-      // 詳細画面へ遷移し、戻ったときは登録画面も閉じる
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (context) => GameDetailScreen(game: savedGame),
-        ),
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_isEditing ? 'ゲーム情報を更新しました' : 'ゲームを登録しました')),
       );
+      if (_isEditing) {
+        Navigator.of(context).pop(savedGame);
+      } else {
+        // 詳細画面へ遷移し、戻ったときは登録画面も閉じる
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (context) => GameDetailScreen(
+              game: savedGame!,
+              controller: widget.controller,
+            ),
+          ),
+        );
+      }
     } else {
-      final error = widget.controller.errorMessage ?? 'ゲームの保存に失敗しました';
+      final error =
+          widget.controller.errorMessage ??
+          (_isEditing ? 'ゲームの更新に失敗しました' : 'ゲームの保存に失敗しました');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -114,20 +147,20 @@ class _GameFormScreenState extends State<GameFormScreen> {
             ),
           ),
         ),
-        title: const Column(
+        title: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'ゲーム登録',
-              style: TextStyle(
+              _isEditing ? 'ゲーム編集' : 'ゲーム登録',
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.6,
                 color: AntiqueBookColors.inkPrimary,
               ),
             ),
-            SizedBox(height: 2),
-            Text(
+            const SizedBox(height: 2),
+            const Text(
               'SC-04',
               style: TextStyle(
                 fontSize: 11,
@@ -158,10 +191,10 @@ class _GameFormScreenState extends State<GameFormScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                '新しいゲームを登録',
-                key: Key('game_form_intro_title'),
-                style: TextStyle(
+              Text(
+                _isEditing ? 'ゲーム情報を編集' : '新しいゲームを登録',
+                key: const Key('game_form_intro_title'),
+                style: const TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
@@ -169,10 +202,10 @@ class _GameFormScreenState extends State<GameFormScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'あなたのゲーム棚に、一冊を加えよう。',
-                key: Key('game_form_intro_subtitle'),
-                style: TextStyle(
+              Text(
+                _isEditing ? 'タイトルやプラットフォームを見直して保存しよう。' : 'あなたのゲーム棚に、一冊を加えよう。',
+                key: const Key('game_form_intro_subtitle'),
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w400,
                   color: AntiqueBookColors.inkSecondary,
@@ -226,9 +259,9 @@ class _GameFormScreenState extends State<GameFormScreen> {
                               ),
                             ],
                           ),
-                          child: const Text(
-                            'ゲームの登録',
-                            style: TextStyle(
+                          child: Text(
+                            _isEditing ? 'ゲームの編集' : 'ゲームの登録',
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.6,
@@ -394,7 +427,7 @@ class _GameFormScreenState extends State<GameFormScreen> {
                                         color: AntiqueBookColors.disabledText,
                                       ),
                                     )
-                                  : const Text('登録する'),
+                                  : Text(_isEditing ? '更新する' : '登録する'),
                             ),
                           ),
                         ],

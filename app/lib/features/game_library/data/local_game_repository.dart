@@ -71,6 +71,27 @@ class LocalGameRepository implements GameRepository {
     });
   }
 
+  @override
+  Future<void> updateGame(Game game) async {
+    final db = await _database;
+    await db.transaction((transaction) async {
+      final updatedCount = await transaction.update(
+        'games',
+        {
+          'title': game.title,
+          'platform': game.platform,
+          'play_status': game.playStatus.name,
+          'updated_at': game.updatedAt.millisecondsSinceEpoch,
+        },
+        where: 'id = ?',
+        whereArgs: [game.id],
+      );
+      if (updatedCount == 0) {
+        throw StateError('更新対象のゲームが見つかりません: ${game.id}');
+      }
+    });
+  }
+
   Future<void> close() async {
     final opening = _opening;
     if (opening != null) await (await opening).close();

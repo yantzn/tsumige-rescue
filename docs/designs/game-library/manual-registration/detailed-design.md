@@ -34,7 +34,11 @@ app/lib/
   - `playing`: プレイ中
   - `paused`: 中断中
   - `completed`: クリア済み
-  - `abandoned`: 終了・断念
+  - `abandoned`: 終了／断念（旧表記 `終了・断念` も `PlayStatus.fromString` で後方互換読込する）
+<!-- trace: FR-G03: detailed-design -->
+<!-- trace: AC-TMGR-42-1: detailed-design -->
+<!-- trace: AC-TMGR-42-2: detailed-design -->
+<!-- trace: AC-TMGR-42-3: detailed-design -->
 - `createdAt` (DateTime): 作成日時
 - `updatedAt` (DateTime): 更新日時
 
@@ -44,8 +48,23 @@ abstract class GameRepository {
   Future<List<Game>> getGames();
   Future<Game?> getGameById(String id);
   Future<void> saveGame(Game game);
+  Future<void> updateGame(Game game);
 }
 ```
+<!-- trace: FR-G02: detailed-design -->
+
+- `Game.copyWithUpdate({required String title, String? platform, PlayStatus? playStatus, DateTime? updatedAt})`:
+  - `id` および `createdAt` を保持したまま、タイトルの前後空白トリム（空欄・空白のみは `ArgumentError`）、プラットフォームの前後空白トリム（空欄・空白のみは `null` へ正規化）、プレイ状態、`updatedAt` を更新した `Game` を生成する。
+- `LocalGameRepository.updateGame(Game game)`:
+  - トランザクション内で `UPDATE games SET title = ?, platform = ?, play_status = ?, updated_at = ? WHERE id = ?` を実行し、更新対象行数が 0 件の場合は `StateError` をスローして呼び出し元へ通知する。
+  - 既存の `saveGame(Game game)` は新規追加専用（重複IDは制約違反として拒否）を維持し、既存レコードの誤上書きを防止する。
+- `GameController.updateGame({required Game original, required String title, String? platform, required PlayStatus playStatus})`:
+  - タイトル必須チェック後、`original.copyWithUpdate(...)` で更新済みエンティティを生成し、`repository.updateGame(...)` → `repository.getGames()` で一覧を再同期する。
+  - 例外発生時は `errorMessage` に「ゲームの更新に失敗しました」を設定し、一覧・既存レコードを破壊せず `null` を返す。
+  - `findGameById(String id)` により、詳細画面が `controller` の最新状態を参照できるようにする。
+<!-- trace: AC-TMGR-41-1: detailed-design -->
+<!-- trace: AC-TMGR-41-2: detailed-design -->
+<!-- trace: AC-TMGR-41-3: detailed-design -->
 
 ## 3. 入力バリデーション・エラー処理
 - **タイトル入力仕様**:
@@ -62,10 +81,16 @@ abstract class GameRepository {
 
 ## 4. 画面遷移フロー
 1. アプリ起動 → `GameShelfScreen`（SC-03）を表示。
-2. FAB「＋」タップ → `GameFormScreen`（SC-04）へ画面遷移。
-3. `GameFormScreen` でタイトル等を入力し「保存」タップ:
-   - バリデーション成功 → リポジトリに保存 → `GameDetailScreen`（SC-05）へ遷移（または前画面に戻り再描画）。
+2. FAB「＋」タップ → `GameFormScreen`（SC-04・新規登録モード）へ画面遷移。
+3. `GameFormScreen`（新規登録モード）でタイトル等を入力し「登録する」タップ:
+   - バリデーション成功 → リポジトリに保存 → `GameDetailScreen`（SC-05）へ遷移。
 4. `GameShelfScreen` で登録済みカードをタップ → `GameDetailScreen`（SC-05）へ遷移。
+5. `GameDetailScreen`（SC-05）の「編集」ボタンタップ → `GameFormScreen(controller: controller, initialGame: currentGame)`（SC-04・編集モード）へ遷移。
+   - 初期値として対象ゲームのタイトル・プラットフォーム（`null` の場合は空欄）・プレイ状態を表示する。
+   - ヘッダータイトルは「ゲーム編集」（画面ID `SC-04`）、導入見出しは「ゲーム情報を編集」、リボンは「ゲームの編集」、主ボタンは「更新する」とする。
+   - バリデーション成功 → `controller.updateGame(...)` で永続化 → SnackBar「ゲーム情報を更新しました」を表示し、`GameDetailScreen` へ戻る（詳細画面・ゲーム棚ともに最新プラットフォームへ即時反映）。
+   - 「キャンセル」または戻るボタン押下時は更新せず `GameDetailScreen` へ戻り、既存データを保持する。
+   - 保存失敗時はエラーSnackBarを表示し、入力内容を保持したまま編集画面に留まる。
 
 ## 5. 古書調デザイン詳細仕様（TMGR-79 / SC-04基準）
 <!-- trace: AC-TMGR-79-1: detailed-design -->
@@ -135,3 +160,5 @@ abstract class GameRepository {
 | 2026-11-29 | TMGR-40 | 初版作成（モジュール構成・ドメイン・バリデーション・画面遷移） |
 | 2026-11-30 | TMGR-79 | 古書調共通テーマ（`AntiqueBookTheme`）の配色・文字・余白・入力欄/ボタン/エラー状態仕様を追加 |
 | 2026-11-30 | TMGR-79 | SC-04 プレビュー基準（明るい紙色ヘッダー・導入見出し/案内文・左上リボン・表紙枠承認待ち・外部ラベル配置・モック対象外整理）に更新 |
+| 2026-11-30 | TMGR-80 | FR-G02（`Game.copyWithUpdate`・`GameRepository.updateGame`・`GameController.updateGame`・SC-04編集モード・SC-05編集導線と即時反映）を追加 |
+| 2026-12-01 | TMGR-84 | FR-G03（`PlayStatus.abandoned` 表記を「終了／断念」へ統一＋旧表記互換、SC-03/SC-05共通の古書調 `PlayStatusBadge` を追加） |

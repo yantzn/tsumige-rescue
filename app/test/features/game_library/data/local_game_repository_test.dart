@@ -96,5 +96,143 @@ void main() {
       final restored = await open(path).getGames();
       expect(restored.single.title, '確定データ');
     });
+
+    test(
+      'UT-08: updateGame でプラットフォームを変更・空欄クリアでき、再オープン後も保持され他レコードは維持される',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('repo_update_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final path = '${tempDir.path}/games.db';
+
+        final createdAt = DateTime(2026, 11, 29, 10, 0);
+        final repo1 = open(path);
+        final target = Game.create(
+          id: 'game-target',
+          title: '対象ゲーム',
+          platform: 'Nintendo Switch',
+          playStatus: PlayStatus.playing,
+          createdAt: createdAt,
+          updatedAt: createdAt,
+        );
+        final other = Game.create(
+          id: 'game-other',
+          title: '別ゲーム',
+          platform: 'PS5',
+          createdAt: DateTime(2026, 11, 29, 11, 0),
+        );
+        await repo1.saveGame(target);
+        await repo1.saveGame(other);
+
+        final updated = target.copyWithUpdate(
+          title: target.title,
+          platform: 'Steam',
+          playStatus: target.playStatus,
+          updatedAt: DateTime(2026, 11, 30, 10, 0),
+        );
+        await repo1.updateGame(updated);
+        await repo1.close();
+
+        final repo2 = open(path);
+        final reloadedTarget = await repo2.getGameById('game-target');
+        final reloadedOther = await repo2.getGameById('game-other');
+        expect(reloadedTarget, isNotNull);
+        expect(reloadedTarget!.platform, 'Steam');
+        expect(reloadedTarget.createdAt, createdAt);
+        expect(reloadedOther?.platform, 'PS5');
+
+        final cleared = reloadedTarget.copyWithUpdate(
+          title: reloadedTarget.title,
+          platform: '',
+        );
+        await repo2.updateGame(cleared);
+        await repo2.close();
+
+        final repo3 = open(path);
+        final reloadedCleared = await repo3.getGameById('game-target');
+        expect(reloadedCleared?.platform, isNull);
+        expect((await repo3.getGames()).length, 2);
+      },
+    );
+
+    test('UT-09: 存在しないIDの updateGame は例外をスローし既存データを変更しない', () async {
+      final repository = open();
+      final existing = Game.create(
+        id: 'existing-1',
+        title: '既存ゲーム',
+        platform: 'Switch',
+      );
+      await repository.saveGame(existing);
+
+      final missing = Game.create(
+        id: 'missing-id',
+        title: '存在しないゲーム',
+        platform: 'PC',
+      );
+      await expectLater(repository.updateGame(missing), throwsStateError);
+
+      final games = await repository.getGames();
+      expect(games.length, 1);
+      expect(games.single.id, 'existing-1');
+      expect(games.single.platform, 'Switch');
+    });
+
+    test(
+      'UT-11: 5つのプレイ状態すべてをSQLite更新・再オープン復元でき、既存タイトル・プラットフォーム・他ゲームが保持される',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('repo_status_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final path = '${tempDir.path}/games.db';
+
+        final createdAt = DateTime(2026, 12, 1, 0, 0);
+        var current = Game.create(
+          id: 'status-target',
+          title: '状態遷移対象ゲーム',
+          platform: 'Nintendo Switch',
+          playStatus: PlayStatus.notStarted,
+          createdAt: createdAt,
+          updatedAt: createdAt,
+        );
+        final other = Game.create(
+          id: 'status-other',
+          title: '保持される別ゲーム',
+          platform: 'PS5',
+          playStatus: PlayStatus.completed,
+        );
+
+        final initRepo = open(path);
+        await initRepo.saveGame(current);
+        await initRepo.saveGame(other);
+        await initRepo.close();
+
+        for (final nextStatus in [
+          PlayStatus.playing,
+          PlayStatus.paused,
+          PlayStatus.completed,
+          PlayStatus.abandoned,
+          PlayStatus.notStarted,
+        ]) {
+          final repoWrite = open(path);
+          current = current.copyWithUpdate(
+            title: current.title,
+            platform: current.platform,
+            playStatus: nextStatus,
+          );
+          await repoWrite.updateGame(current);
+          await repoWrite.close();
+
+          final repoRead = open(path);
+          final restored = await repoRead.getGameById('status-target');
+          final restoredOther = await repoRead.getGameById('status-other');
+          expect(restored, isNotNull);
+          expect(restored!.playStatus, nextStatus);
+          expect(restored.title, '状態遷移対象ゲーム');
+          expect(restored.platform, 'Nintendo Switch');
+          expect(restored.createdAt, createdAt);
+          expect(restoredOther!.playStatus, PlayStatus.completed);
+          expect(restoredOther.title, '保持される別ゲーム');
+          await repoRead.close();
+        }
+      },
+    );
   });
 }

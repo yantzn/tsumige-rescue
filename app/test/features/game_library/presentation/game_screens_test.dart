@@ -22,6 +22,14 @@ class _MemoryGameRepository implements GameRepository {
   Future<void> saveGame(Game game) async {
     _games[game.id] = game;
   }
+
+  @override
+  Future<void> updateGame(Game game) async {
+    if (!_games.containsKey(game.id)) {
+      throw StateError('更新対象が存在しません: ${game.id}');
+    }
+    _games[game.id] = game;
+  }
 }
 
 void main() {
@@ -189,6 +197,158 @@ void main() {
 
       final errorText = tester.widget<Text>(find.text('タイトルを入力してください'));
       expect(errorText.style?.color, AntiqueBookColors.crimsonError);
+    });
+
+    testWidgets('WT-07: SC-05 詳細画面からプラットフォームを編集し、更新後に詳細画面へ即時反映される', (
+      tester,
+    ) async {
+      final game = Game.create(
+        id: 'edit-game-1',
+        title: 'ホロウナイト',
+        platform: 'Nintendo Switch',
+        playStatus: PlayStatus.playing,
+      );
+      await repository.saveGame(game);
+      await controller.loadGames();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(game: game, controller: controller),
+        ),
+      );
+
+      expect(find.text('Nintendo Switch'), findsOneWidget);
+      final editButton = find.byKey(const Key('game_detail_edit_button'));
+      expect(editButton, findsOneWidget);
+      expect(tester.getSize(editButton).height, greaterThanOrEqualTo(48));
+
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ゲーム編集'), findsOneWidget);
+      expect(find.text('ゲームの編集'), findsOneWidget);
+      expect(find.text('更新する'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('game_platform_input')),
+        'Steam Deck',
+      );
+      final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ゲーム詳細'), findsOneWidget);
+      expect(find.text('Steam Deck'), findsOneWidget);
+      expect(find.text('Nintendo Switch'), findsNothing);
+      expect(controller.games.single.platform, 'Steam Deck');
+    });
+
+    testWidgets('WT-08: 編集画面でキャンセルすると元のプラットフォームが保持され、タイトル空欄では更新が確定しない', (
+      tester,
+    ) async {
+      final game = Game.create(
+        id: 'edit-game-2',
+        title: 'ペルソナ5 ザ・ロイヤル',
+        platform: 'PS5',
+        playStatus: PlayStatus.notStarted,
+      );
+      await repository.saveGame(game);
+      await controller.loadGames();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(game: game, controller: controller),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('game_detail_edit_button')));
+      await tester.pumpAndSettle();
+
+      // タイトル空欄で更新試行 -> エラー表示、遷移しない
+      await tester.enterText(find.byKey(const Key('game_title_input')), '   ');
+      final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('タイトルを入力してください'), findsOneWidget);
+      expect(find.text('ゲーム編集'), findsOneWidget);
+      expect(controller.games.single.title, 'ペルソナ5 ザ・ロイヤル');
+
+      // プラットフォームを変更してキャンセル -> 変更破棄
+      await tester.enterText(
+        find.byKey(const Key('game_title_input')),
+        'ペルソナ5 ザ・ロイヤル',
+      );
+      await tester.enterText(
+        find.byKey(const Key('game_platform_input')),
+        'Xbox Series X',
+      );
+      final cancelButton = find.byKey(const Key('game_form_cancel_button'));
+      await tester.ensureVisible(cancelButton);
+      await tester.pumpAndSettle();
+      await tester.tap(cancelButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ゲーム詳細'), findsOneWidget);
+      expect(find.text('PS5'), findsOneWidget);
+      expect(find.text('Xbox Series X'), findsNothing);
+      expect(controller.games.single.platform, 'PS5');
+    });
+
+    testWidgets('WT-09: SC-04 で5つのプレイ状態すべてが選択でき、SC-03 と SC-05 に状態バッジとして反映される', (
+      tester,
+    ) async {
+      await controller.loadGames();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameShelfScreen(controller: controller),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('add_game_fab')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('game_title_input')),
+        '5状態確認ゲーム',
+      );
+
+      final dropdown = find.byKey(const Key('game_play_status_select'));
+      await tester.ensureVisible(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+
+      for (final label in ['未プレイ', 'プレイ中', '中断中', 'クリア済み', '終了／断念']) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      await tester.tap(find.text('終了／断念').last);
+      await tester.pumpAndSettle();
+
+      final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      // SC-05 詳細画面に「終了／断念」が表示される
+      expect(find.text('ゲーム詳細'), findsOneWidget);
+      expect(find.text('終了／断念'), findsOneWidget);
+
+      // SC-03 ゲーム棚に戻っても「終了／断念」が表示される
+      await tester.tap(find.byKey(const Key('game_detail_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('ゲーム棚'), findsOneWidget);
+      expect(find.text('終了／断念'), findsOneWidget);
     });
   });
 }

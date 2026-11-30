@@ -8,6 +8,9 @@ abstract class GameRepository {
   /// IDでゲームを1件取得
   Future<Game?> getGameById(String id);
 
-  /// ゲームを保存（新規作成または更新）
+  /// ゲームを保存（新規作成）
   Future<void> saveGame(Game game);
+
+  /// 既存ゲームを更新
+  Future<void> updateGame(Game game);
 }
