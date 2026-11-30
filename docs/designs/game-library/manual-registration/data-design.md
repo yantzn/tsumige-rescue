@@ -1,8 +1,9 @@
 # データ設計書: ゲーム手動登録機能
 
-対象チケット: TMGR-40・TMGR-79・TMGR-41・TMGR-80・TMGR-42・TMGR-84 / 機能要件: FR-G01・FR-G02・FR-G03
+対象チケット: TMGR-40・TMGR-79・TMGR-41・TMGR-80・TMGR-42・TMGR-84・TMGR-43・TMGR-86 / 機能要件: FR-G01・FR-G02・FR-G03・FR-G04
 <!-- trace: FR-G02: data-design -->
 <!-- trace: FR-G03: data-design -->
+<!-- trace: FR-G04: data-design -->
 
 ## 1. 永続化方針
 ローカルファーストの要件に従い、端末内のSQLiteデータベースに構造化データを保存する。
@@ -72,10 +73,20 @@ CREATE INDEX IF NOT EXISTS idx_games_created_at ON games(created_at DESC);
 <!-- trace: AC-TMGR-42-2: data-design -->
 <!-- trace: AC-TMGR-42-3: data-design -->
 
-## 7. 変更履歴
+## 7. 一覧表示・タイトル検索とデータ保全（FR-G04 / TMGR-86）
+- 既存の `TBL-01: games`（`created_at DESC` インデックス含む）をそのまま参照し、DBスキーマ変更・マイグレーションは行わない。
+- タイトル検索は `getGames()` で取得済みのドメインエンティティに対する読み取り専用の絞り込み（`Game.matchesTitleQuery`）として実装するため、SQLite への書き込みや既存レコードの改変・削除は一切発生しない。
+- SQL `LIKE` 句にユーザー入力を直接埋め込まないため、`%`・`_` などのワイルドカード文字を含む検索語でも安全にリテラル検索でき、SQLインジェクションリスクを排除する。
+- `loadGames()` の取得に失敗した場合も、既に保持している一覧データおよび SQLite 上の既存レコードを消去・破壊せず、エラー通知と再試行を提供する。
+<!-- trace: AC-TMGR-43-1: data-design -->
+<!-- trace: AC-TMGR-43-2: data-design -->
+<!-- trace: AC-TMGR-43-3: data-design -->
+
+## 8. 変更履歴
 | 日付 | チケット | 内容 |
 | --- | --- | --- |
 | 2026-11-29 | TMGR-40 | 初版作成（TBL-01 games 定義・整合性方針） |
 | 2026-11-30 | TMGR-79 | 古書調スタイル適用に伴うデータモデル非変更・互換性維持を明記 |
 | 2026-11-30 | TMGR-80 | FR-G02 に伴う `platform` 更新トランザクション・NULL許容（空欄クリア）・`created_at` 保持方針を追加 |
 | 2026-12-01 | TMGR-84 | FR-G03 に伴う `play_status` 5状態の永続化・後方互換・他項目保持方針を追加 |
+| 2026-12-01 | TMGR-86 | FR-G04 に伴う読み取り専用タイトル検索・スキーマ非変更・取得失敗時データ保全方針を追加 |

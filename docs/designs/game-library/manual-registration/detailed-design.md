@@ -66,13 +66,39 @@ abstract class GameRepository {
 <!-- trace: AC-TMGR-41-2: detailed-design -->
 <!-- trace: AC-TMGR-41-3: detailed-design -->
 
+### 2.3 タイトル検索と一覧状態管理（FR-G04 / TMGR-86）
+<!-- trace: FR-G04: detailed-design -->
+<!-- trace: AC-TMGR-43-1: detailed-design -->
+<!-- trace: AC-TMGR-43-2: detailed-design -->
+<!-- trace: AC-TMGR-43-3: detailed-design -->
+- `Game.matchesTitleQuery(String query)`（ドメイン層純粋メソッド）:
+  - `final normalized = query.trim().toLowerCase();`
+  - `normalized.isEmpty` の場合は `true`（検索未指定として全件一致）。
+  - それ以外は `title.toLowerCase().contains(normalized)` で部分一致（前方・中間・後方一致、英字大小文字非区別）を判定する。SQLの `LIKE` ワイルドカード（`%`, `_` 等）を解釈せずリテラル文字として安全に照合する。
+- `GameController` の検索・一覧状態:
+  - `_searchQuery`（初期値 `''`）、`searchQuery` getter、`isSearching` getter（`_searchQuery.trim().isNotEmpty`）。
+  - `games` getter は全登録ゲーム（`_games`）を保持・返却し、検索クエリ変更によって元データを改変・削除しない。
+  - `filteredGames` getter は `isSearching` が `false` のとき `_games` をそのまま返し、`true` のときは `_games.where((g) => g.matchesTitleQuery(_searchQuery)).toList()` を返す（作成日時降順を維持）。
+  - `updateSearchQuery(String query)` で検索語を更新し `notifyListeners()` で画面へ即時反映する。
+  - `clearSearchQuery()` で `_searchQuery = ''` とし、全件一覧へ戻す。
+  - `loadGames()` で読み込みエラーが発生した場合、一覧読み込み専用の `loadErrorMessage`（および互換用の `errorMessage`）に「ゲーム一覧の取得に失敗しました」を設定するが、既に読み込み済みの `_games` は消去せず保護する。`registerGame()` / `updateGame()` のエラーは `errorMessage` のみに設定し、`loadErrorMessage` へは波及させない（登録・更新後の再取得成功時に `loadErrorMessage` をクリアする）。
+- `GameShelfScreen`（SC-03・StatefulWidget 化）:
+  - `TextEditingController` で検索欄（`Key('game_search_input')`）を管理し、`controller.searchQuery` が外部操作（「検索を解除」ボタン等）でクリアされた際も入力欄の表示を同期する。
+  - 検索欄クリアボタン（`Key('game_search_clear_button')`）は入力がある間だけ表示し、タップで検索解除する。
+  - 表示状態の優先順位:
+    1. `controller.isLoading && controller.games.isEmpty`: ローディング表示
+    2. `controller.loadErrorMessage != null && controller.games.isEmpty`: エラー状態カード（`Key('shelf_error_state')`、原因メッセージ＋「再試行」ボタン `Key('shelf_retry_button')`）
+    3. `controller.games.isEmpty`: 登録0件空状態（`Key('empty_shelf_message')`、「ゲームが登録されていません」＋案内＋「ゲームを登録する」ボタン `Key('empty_shelf_register_button')` → SC-04）
+    4. `controller.games.isNotEmpty`: `controller.loadErrorMessage != null` の場合は上部にエラーバナー（`Key('shelf_error_banner')`＋再試行ボタン `Key('shelf_retry_button')`）を常に併記しつつ、`controller.filteredGames.isEmpty` なら検索結果0件空状態（`Key('empty_search_result_message')`、「「<検索語>」に一致するゲームが見つかりません」＋案内＋「検索を解除」ボタン `Key('empty_search_clear_button')`）、それ以外は一覧表示（`Key('game_list_view')`）を描画する。
+  - 各カードにタイトル・プラットフォーム（登録時）・`PlayStatusBadge`・右向き矢印を表示し、タップで `GameDetailScreen`（SC-05）へ遷移する。SC-03 プレビュー（`library.webp`）にある状態絞り込みチップ・下部4ナビ・設定アイコン・表紙画像は承認済み要件外のため配置しない。
+
 ## 3. 入力バリデーション・エラー処理
 - **タイトル入力仕様**:
   - `title.trim().isEmpty` の場合、エラーメッセージ「タイトルを入力してください」を表示する。
   - バリデーションエラー時は保存処理を実行せず、入力フォームに留まる。
 <!-- trace: AC-TMGR-40-1: detailed-design -->
 - **空状態・一覧表示**:
-  - `getGames()` の結果が0件の場合、`GameShelfScreen` は空状態ウィジェット（「登録されているゲームはありません」）を表示する。
+  - `getGames()` の結果が0件の場合、`GameShelfScreen` は空状態ウィジェット（「ゲームが登録されていません」）を表示する。
 <!-- trace: AC-TMGR-40-2: detailed-design -->
 - **例外発生時の保護**:
   - DB書き込み等で例外が発生した場合は、SnackBar等でエラーメッセージ「ゲームの保存に失敗しました」を表示し、ユーザーの入力内容をクリアせずに保持する。
@@ -162,3 +188,4 @@ abstract class GameRepository {
 | 2026-11-30 | TMGR-79 | SC-04 プレビュー基準（明るい紙色ヘッダー・導入見出し/案内文・左上リボン・表紙枠承認待ち・外部ラベル配置・モック対象外整理）に更新 |
 | 2026-11-30 | TMGR-80 | FR-G02（`Game.copyWithUpdate`・`GameRepository.updateGame`・`GameController.updateGame`・SC-04編集モード・SC-05編集導線と即時反映）を追加 |
 | 2026-12-01 | TMGR-84 | FR-G03（`PlayStatus.abandoned` 表記を「終了／断念」へ統一＋旧表記互換、SC-03/SC-05共通の古書調 `PlayStatusBadge` を追加） |
+| 2026-12-01 | TMGR-86 | FR-G04（`Game.matchesTitleQuery`・`GameController` 検索状態管理・SC-03 プレビュー基準の検索欄/登録0件/検索0件/エラー再試行UI詳細を追加） |

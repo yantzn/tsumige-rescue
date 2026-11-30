@@ -7,7 +7,7 @@ on:
       - 'docs/designs/game-library/**'
       - '.github/workflows/product-quality.yml'
   push:
-    branches: [main]
+    branches: [main, 'feature/TMGR-**', 'fix/TMGR-**']
     paths:
       - 'app/**'
       - 'docs/designs/game-library/**'

@@ -87,6 +87,15 @@ class Game {
     );
   }
 
+  /// タイトル検索クエリに部分一致するか判定する（前後空白トリム・英字大小文字非区別）
+  bool matchesTitleQuery(String query) {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return true;
+    }
+    return title.toLowerCase().contains(normalized);
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
