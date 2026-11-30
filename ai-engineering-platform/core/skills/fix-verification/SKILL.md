@@ -13,4 +13,4 @@ description: TMGRのfix-verification工程で使用する。
 
 修正担当から独立し、設計・コードの元指摘、最新SHA、差分、根本原因、要件・設計との整合、既存機能、性能・セキュリティへの副作用と回帰結果を確認する。製品コードと合格基準の編集は禁止。指摘ごとに PASS / FAIL / BLOCKED と解決済み・未解決・誤検知の根拠を返す。新規指摘は別IDとし、別コンテキストを利用できなければ独立性を未検証と記録する。
 
-docs/designs/TMGR-416/review-evidence.md の形式で検証結果を統括へ渡す。独立性未検証の場合は BLOCKED とし、高リスク変更は人間評価を追加する。
+docs/designs/ai-engineering-platform/review/review-evidence.md の形式で検証結果を統括へ渡す。独立性未検証の場合は BLOCKED とし、高リスク変更は人間評価を追加する。
