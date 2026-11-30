@@ -1,0 +1,11 @@
+積みゲー救出隊・Confluence添付用素材集 v0.1
+
+Confluenceページ： https://yantzn.atlassian.net/wiki/spaces/TZR/pages/16121893
+
+・official_character_design_01-03.png：正式採用したデザインシート（3点）
+・tsumige_animation_pack_v0_1.zip：PNG連番・スプライトシート・プレビューGIF・Flutterサンプル等の完全パック
+・README / manifest / flutter_sprite_sample.dart / pubspec：参照しやすいよう単独収録
+・*.gif：Confluence上で閲覧できるアニメーションプレビュー
+
+Confluenceの該当ページを開いて「添付ファイル」からこのフォルダ内の各ファイルをアップロードしてください。
+元画像はキャラクター正式採用のビジュアル資料、アニメーションは試作v0.1です。実機動作は未検証です。

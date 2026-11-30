@@ -1,0 +1,315 @@
+{
+  "pack": "積みゲー救出隊 / Shiori & Toto Animation Prototype",
+  "version": "0.1.0",
+  "status": "prototype",
+  "canvas": {
+    "width": 512,
+    "height": 512,
+    "format": "PNG RGBA",
+    "origin": "top-left"
+  },
+  "sprite_sheet": {
+    "columns": 3,
+    "cell_width": 512,
+    "cell_height": 512,
+    "frame_order": "left-to-right, top-to-bottom"
+  },
+  "animations": {
+    "shiori_idle_bob": {
+      "name": "shiori/idle_bob",
+      "event": "home_idle",
+      "frame_count": 10,
+      "fps_nominal": 6.25,
+      "loop": true,
+      "frame_durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "frames": [
+        "assets/animations/shiori/idle_bob/frame_000.png",
+        "assets/animations/shiori/idle_bob/frame_001.png",
+        "assets/animations/shiori/idle_bob/frame_002.png",
+        "assets/animations/shiori/idle_bob/frame_003.png",
+        "assets/animations/shiori/idle_bob/frame_004.png",
+        "assets/animations/shiori/idle_bob/frame_005.png",
+        "assets/animations/shiori/idle_bob/frame_006.png",
+        "assets/animations/shiori/idle_bob/frame_007.png",
+        "assets/animations/shiori/idle_bob/frame_008.png",
+        "assets/animations/shiori/idle_bob/frame_009.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/shiori_idle_bob.png",
+      "sheet_columns": 3,
+      "sheet_rows": 4,
+      "preview_gif": "previews/shiori_idle_bob.gif",
+      "notes": "全身の微小上下動。まばたきは未実装。"
+    },
+    "shiori_wave": {
+      "name": "shiori/wave",
+      "event": "character_tap",
+      "frame_count": 9,
+      "fps_nominal": 7.14,
+      "loop": false,
+      "frame_durations_ms": [
+        130,
+        110,
+        120,
+        120,
+        180,
+        120,
+        120,
+        110,
+        250
+      ],
+      "frames": [
+        "assets/animations/shiori/wave/frame_000.png",
+        "assets/animations/shiori/wave/frame_001.png",
+        "assets/animations/shiori/wave/frame_002.png",
+        "assets/animations/shiori/wave/frame_003.png",
+        "assets/animations/shiori/wave/frame_004.png",
+        "assets/animations/shiori/wave/frame_005.png",
+        "assets/animations/shiori/wave/frame_006.png",
+        "assets/animations/shiori/wave/frame_007.png",
+        "assets/animations/shiori/wave/frame_008.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/shiori_wave.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/shiori_wave.gif",
+      "notes": "元GIFのポーズを切り替える試作。手振りの中割りは未制作。"
+    },
+    "shiori_cheer": {
+      "name": "shiori/cheer",
+      "event": "record_saved",
+      "frame_count": 9,
+      "fps_nominal": 6.67,
+      "loop": false,
+      "frame_durations_ms": [
+        120,
+        120,
+        140,
+        180,
+        160,
+        120,
+        140,
+        120,
+        250
+      ],
+      "frames": [
+        "assets/animations/shiori/cheer/frame_000.png",
+        "assets/animations/shiori/cheer/frame_001.png",
+        "assets/animations/shiori/cheer/frame_002.png",
+        "assets/animations/shiori/cheer/frame_003.png",
+        "assets/animations/shiori/cheer/frame_004.png",
+        "assets/animations/shiori/cheer/frame_005.png",
+        "assets/animations/shiori/cheer/frame_006.png",
+        "assets/animations/shiori/cheer/frame_007.png",
+        "assets/animations/shiori/cheer/frame_008.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/shiori_cheer.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/shiori_cheer.gif",
+      "notes": "喜び・拍手を表現するポーズ切り替え。"
+    },
+    "toto_idle_bob": {
+      "name": "toto/idle_bob",
+      "event": "home_idle",
+      "frame_count": 10,
+      "fps_nominal": 6.25,
+      "loop": true,
+      "frame_durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "frames": [
+        "assets/animations/toto/idle_bob/frame_000.png",
+        "assets/animations/toto/idle_bob/frame_001.png",
+        "assets/animations/toto/idle_bob/frame_002.png",
+        "assets/animations/toto/idle_bob/frame_003.png",
+        "assets/animations/toto/idle_bob/frame_004.png",
+        "assets/animations/toto/idle_bob/frame_005.png",
+        "assets/animations/toto/idle_bob/frame_006.png",
+        "assets/animations/toto/idle_bob/frame_007.png",
+        "assets/animations/toto/idle_bob/frame_008.png",
+        "assets/animations/toto/idle_bob/frame_009.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/toto_idle_bob.png",
+      "sheet_columns": 3,
+      "sheet_rows": 4,
+      "preview_gif": "previews/toto_idle_bob.gif",
+      "notes": "全身の微小上下動。まばたきは未実装。"
+    },
+    "toto_nod": {
+      "name": "toto/nod",
+      "event": "record_saved",
+      "frame_count": 7,
+      "fps_nominal": 6.54,
+      "loop": false,
+      "frame_durations_ms": [
+        150,
+        140,
+        130,
+        150,
+        140,
+        160,
+        200
+      ],
+      "frames": [
+        "assets/animations/toto/nod/frame_000.png",
+        "assets/animations/toto/nod/frame_001.png",
+        "assets/animations/toto/nod/frame_002.png",
+        "assets/animations/toto/nod/frame_003.png",
+        "assets/animations/toto/nod/frame_004.png",
+        "assets/animations/toto/nod/frame_005.png",
+        "assets/animations/toto/nod/frame_006.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/toto_nod.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/toto_nod.gif",
+      "notes": "全身傾きによる仮うなずき。首のみの関節動作ではない。"
+    },
+    "toto_read": {
+      "name": "toto/read",
+      "event": "reading_notes",
+      "frame_count": 8,
+      "fps_nominal": 5.71,
+      "loop": true,
+      "frame_durations_ms": [
+        190,
+        170,
+        160,
+        170,
+        170,
+        180,
+        180,
+        180
+      ],
+      "frames": [
+        "assets/animations/toto/read/frame_000.png",
+        "assets/animations/toto/read/frame_001.png",
+        "assets/animations/toto/read/frame_002.png",
+        "assets/animations/toto/read/frame_003.png",
+        "assets/animations/toto/read/frame_004.png",
+        "assets/animations/toto/read/frame_005.png",
+        "assets/animations/toto/read/frame_006.png",
+        "assets/animations/toto/read/frame_007.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/toto_read.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/toto_read.gif",
+      "notes": "記録帳を持った待機動作。ページめくりの絵は未制作。"
+    },
+    "toto_react": {
+      "name": "toto/react",
+      "event": "game_reopened",
+      "frame_count": 5,
+      "fps_nominal": 4.81,
+      "loop": false,
+      "frame_durations_ms": [
+        160,
+        260,
+        170,
+        250,
+        200
+      ],
+      "frames": [
+        "assets/animations/toto/react/frame_000.png",
+        "assets/animations/toto/react/frame_001.png",
+        "assets/animations/toto/react/frame_002.png",
+        "assets/animations/toto/react/frame_003.png",
+        "assets/animations/toto/react/frame_004.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/toto_react.png",
+      "sheet_columns": 3,
+      "sheet_rows": 2,
+      "preview_gif": "previews/toto_react.gif",
+      "notes": "既存表情の切替。"
+    },
+    "duo_intro": {
+      "name": "duo/intro",
+      "event": "first_launch",
+      "frame_count": 9,
+      "fps_nominal": 5.56,
+      "loop": false,
+      "frame_durations_ms": [
+        180,
+        180,
+        180,
+        180,
+        180,
+        180,
+        180,
+        180,
+        180
+      ],
+      "frames": [
+        "assets/animations/duo/intro/frame_000.png",
+        "assets/animations/duo/intro/frame_001.png",
+        "assets/animations/duo/intro/frame_002.png",
+        "assets/animations/duo/intro/frame_003.png",
+        "assets/animations/duo/intro/frame_004.png",
+        "assets/animations/duo/intro/frame_005.png",
+        "assets/animations/duo/intro/frame_006.png",
+        "assets/animations/duo/intro/frame_007.png",
+        "assets/animations/duo/intro/frame_008.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/duo_intro.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/duo_intro.gif",
+      "notes": "独自描画の本＋登場スプライト。初回のみ・スキップ可能推奨。"
+    },
+    "duo_reactions": {
+      "name": "duo/reactions",
+      "event": "premium_preview",
+      "frame_count": 9,
+      "fps_nominal": 4.55,
+      "loop": false,
+      "frame_durations_ms": [
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220,
+        220
+      ],
+      "frames": [
+        "assets/animations/duo/reactions/frame_000.png",
+        "assets/animations/duo/reactions/frame_001.png",
+        "assets/animations/duo/reactions/frame_002.png",
+        "assets/animations/duo/reactions/frame_003.png",
+        "assets/animations/duo/reactions/frame_004.png",
+        "assets/animations/duo/reactions/frame_005.png",
+        "assets/animations/duo/reactions/frame_006.png",
+        "assets/animations/duo/reactions/frame_007.png",
+        "assets/animations/duo/reactions/frame_008.png"
+      ],
+      "spritesheet": "assets/animations/spritesheets/duo_reactions.png",
+      "sheet_columns": 3,
+      "sheet_rows": 3,
+      "preview_gif": "previews/duo_reactions.gif",
+      "notes": "掛け合いイメージ。大きなポーズ変化があり、本番用の滑らかな動きではない。"
+    }
+  }
+}

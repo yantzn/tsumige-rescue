@@ -1,0 +1,26 @@
+name: tsumige_animation_demo
+description: Tsumige Kyushutai original character animation prototype v0.1
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/animations/manifest.json
+    - assets/animations/shiori/idle_bob/
+    - assets/animations/shiori/wave/
+    - assets/animations/shiori/cheer/
+    - assets/animations/toto/idle_bob/
+    - assets/animations/toto/nod/
+    - assets/animations/toto/read/
+    - assets/animations/toto/react/
+    - assets/animations/duo/intro/
+    - assets/animations/duo/reactions/
+    - assets/animations/spritesheets/
