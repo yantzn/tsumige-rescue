@@ -36,5 +36,12 @@ jobs:
         run: cd app && flutter analyze --fatal-infos
       - name: Flutter test
         run: cd app && flutter test
+      - name: Select JDK 17 for Android
+        run: |
+          jdk17="${JAVA_HOME_17_X64:?JDK 17 is unavailable on this runner}"
+          "$jdk17/bin/java" -version
+          flutter config --jdk-dir="$jdk17"
+          echo "JAVA_HOME=$jdk17" >> "$GITHUB_ENV"
+          echo "$jdk17/bin" >> "$GITHUB_PATH"
       - name: Build Android debug APK
         run: cd app && flutter build apk --debug
