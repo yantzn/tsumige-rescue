@@ -10,7 +10,7 @@
 ## 製品機能
 
 - ゲームライブラリ
-  - [ゲームの手動登録](game-library/manual-registration/README.md)（FR-G01・TMGR-40）
+  - [ゲームの手動登録](game-library/manual-registration/README.md)（FR-G01・TMGR-40・TMGR-79）
 
 ## AI開発基盤（AEP）
 

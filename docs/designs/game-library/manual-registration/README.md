@@ -1,6 +1,6 @@
 # ゲームの手動登録
 
-関連要件は FR-G01、対応チケットは TMGR-40。
+関連要件は FR-G01、対応チケットは TMGR-40・TMGR-79。
 
 - [基本設計](basic-design.md)
 - [詳細設計](detailed-design.md)
