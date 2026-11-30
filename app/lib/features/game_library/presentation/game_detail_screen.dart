@@ -1,56 +1,198 @@
 import 'package:flutter/material.dart';
+import '../../../app/theme/antique_book_theme.dart';
 import '../domain/game.dart';
+import 'game_controller.dart';
+import 'game_form_screen.dart';
+import 'play_status_badge.dart';
 
 /// SC-05: ゲーム詳細画面
 class GameDetailScreen extends StatelessWidget {
-  const GameDetailScreen({super.key, required this.game});
+  const GameDetailScreen({super.key, required this.game, this.controller});
 
   final Game game;
+  final GameController? controller;
 
   @override
   Widget build(BuildContext context) {
+    final ctrl = controller;
+    if (ctrl == null) {
+      return _buildScaffold(context, game);
+    }
+
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (context, _) {
+        final currentGame = ctrl.findGameById(game.id) ?? game;
+        return _buildScaffold(context, currentGame);
+      },
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, Game currentGame) {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ゲーム詳細')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(
+        toolbarHeight: 64,
+        leadingWidth: 64,
+        leading: Center(
+          child: Tooltip(
+            message: '戻る',
+            child: Semantics(
+              button: true,
+              label: '戻る',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const Key('game_detail_back_button'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => Navigator.of(context).pop(),
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: Ink(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AntiqueBookColors.paperSurface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AntiqueBookColors.borderDefault,
+                            width: 1.2,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.chevron_left,
+                          size: 22,
+                          color: AntiqueBookColors.inkPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        title: const Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Card(
-              elevation: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+            Text(
+              'ゲーム詳細',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
+                color: AntiqueBookColors.inkPrimary,
+              ),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'SC-05',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.0,
+                color: AntiqueBookColors.inkSecondary,
+              ),
+            ),
+          ],
+        ),
+        actions: const [SizedBox(width: 64)],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                key: const Key('game_detail_card'),
+                decoration: BoxDecoration(
+                  color: AntiqueBookColors.paperSurface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AntiqueBookColors.borderDefault,
+                    width: 1.2,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x145E4D3B),
+                      blurRadius: 8,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      game.title,
+                      currentGame.title,
+                      key: const Key('game_detail_title'),
                       style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
+                        color: AntiqueBookColors.inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     _DetailRow(
                       label: 'プラットフォーム',
-                      value: game.platform ?? '未設定',
+                      value: currentGame.platform ?? '未設定',
+                      valueKey: const Key('game_detail_platform'),
                     ),
-                    const SizedBox(height: 8),
-                    _DetailRow(
-                      label: 'プレイ状態',
-                      value: game.playStatus.displayName,
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const SizedBox(
+                          width: 120,
+                          child: Text(
+                            'プレイ状態',
+                            style: TextStyle(
+                              color: AntiqueBookColors.inkSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        PlayStatusBadge(
+                          key: const Key('game_detail_play_status'),
+                          status: currentGame.playStatus,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     _DetailRow(
                       label: '登録日時',
-                      value: _formatDate(game.createdAt),
+                      value: _formatDate(currentGame.createdAt),
                     ),
+                    if (controller != null) ...[
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('game_detail_edit_button'),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) => GameFormScreen(
+                                  controller: controller!,
+                                  initialGame: currentGame,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text('編集'),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -63,10 +205,11 @@ class GameDetailScreen extends StatelessWidget {
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+  const _DetailRow({required this.label, required this.value, this.valueKey});
 
   final String label;
   final String value;
+  final Key? valueKey;
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +220,8 @@ class _DetailRow extends StatelessWidget {
           width: 120,
           child: Text(
             label,
-            style: TextStyle(
-              color: Colors.grey[600],
+            style: const TextStyle(
+              color: AntiqueBookColors.inkSecondary,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -86,7 +229,11 @@ class _DetailRow extends StatelessWidget {
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+            key: valueKey,
+            style: const TextStyle(
+              color: AntiqueBookColors.inkPrimary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],

@@ -6,12 +6,15 @@ enum PlayStatus {
   playing('プレイ中'),
   paused('中断中'),
   completed('クリア済み'),
-  abandoned('終了・断念');
+  abandoned('終了／断念');
 
   const PlayStatus(this.displayName);
   final String displayName;
 
   static PlayStatus fromString(String value) {
+    if (value == '終了・断念') {
+      return PlayStatus.abandoned;
+    }
     for (final status in PlayStatus.values) {
       if (status.name == value || status.displayName == value) {
         return status;
@@ -60,6 +63,27 @@ class Game {
       playStatus: playStatus,
       createdAt: now,
       updatedAt: updatedAt ?? now,
+    );
+  }
+
+  /// 既存ゲームのIDと作成日時を保持したまま更新する
+  Game copyWithUpdate({
+    required String title,
+    String? platform,
+    PlayStatus? playStatus,
+    DateTime? updatedAt,
+  }) {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ArgumentError('タイトルを入力してください');
+    }
+    return Game(
+      id: id,
+      title: trimmedTitle,
+      platform: platform?.trim().isEmpty == true ? null : platform?.trim(),
+      playStatus: playStatus ?? this.playStatus,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? DateTime.now(),
     );
   }
 

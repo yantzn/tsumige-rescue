@@ -18,6 +18,16 @@ class GameController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
+  /// 一覧から指定IDのゲームを取得する
+  Game? findGameById(String id) {
+    for (final game in _games) {
+      if (game.id == id) {
+        return game;
+      }
+    }
+    return null;
+  }
+
   /// ゲーム一覧を読み込む
   Future<void> loadGames() async {
     _isLoading = true;
@@ -65,6 +75,43 @@ class GameController extends ChangeNotifier {
       return newGame;
     } catch (e) {
       _errorMessage = 'ゲームの保存に失敗しました';
+      return null;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// 既存ゲーム情報を更新する
+  Future<Game?> updateGame({
+    required Game original,
+    required String title,
+    String? platform,
+    required PlayStatus playStatus,
+  }) async {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      _errorMessage = 'タイトルを入力してください';
+      notifyListeners();
+      return null;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updatedGame = original.copyWithUpdate(
+        title: trimmedTitle,
+        platform: platform,
+        playStatus: playStatus,
+      );
+
+      await _repository.updateGame(updatedGame);
+      _games = await _repository.getGames();
+      return updatedGame;
+    } catch (e) {
+      _errorMessage = 'ゲームの更新に失敗しました';
       return null;
     } finally {
       _isLoading = false;

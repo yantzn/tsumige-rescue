@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'game_controller.dart';
 import 'game_detail_screen.dart';
 import 'game_form_screen.dart';
+import 'play_status_badge.dart';
 
 /// SC-03: ゲーム棚画面
 class GameShelfScreen extends StatelessWidget {
@@ -98,16 +99,12 @@ class GameShelfScreen extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: game.platform != null ? Text(game.platform!) : null,
-            trailing: Chip(
-              label: Text(
-                game.playStatus.displayName,
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
+            trailing: PlayStatusBadge(status: game.playStatus),
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (context) => GameDetailScreen(game: game),
+                  builder: (context) =>
+                      GameDetailScreen(game: game, controller: controller),
                 ),
               );
             },
