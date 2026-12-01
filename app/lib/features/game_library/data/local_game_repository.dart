@@ -92,6 +92,21 @@ class LocalGameRepository implements GameRepository {
     });
   }
 
+  @override
+  Future<void> deleteGame(String id) async {
+    final db = await _database;
+    await db.transaction((transaction) async {
+      final deletedCount = await transaction.delete(
+        'games',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (deletedCount == 0) {
+        throw StateError('削除対象のゲームが見つかりません: $id');
+      }
+    });
+  }
+
   Future<void> close() async {
     final opening = _opening;
     if (opening != null) await (await opening).close();

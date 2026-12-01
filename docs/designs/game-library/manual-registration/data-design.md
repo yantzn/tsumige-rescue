@@ -1,9 +1,10 @@
 # データ設計書: ゲーム手動登録機能
 
-対象チケット: TMGR-40・TMGR-79・TMGR-41・TMGR-80・TMGR-42・TMGR-84・TMGR-43・TMGR-86 / 機能要件: FR-G01・FR-G02・FR-G03・FR-G04
+対象チケット: TMGR-40・TMGR-79・TMGR-41・TMGR-80・TMGR-42・TMGR-84・TMGR-43・TMGR-86・TMGR-44・TMGR-87 / 機能要件: FR-G01・FR-G02・FR-G03・FR-G04・FR-G05
 <!-- trace: FR-G02: data-design -->
 <!-- trace: FR-G03: data-design -->
 <!-- trace: FR-G04: data-design -->
+<!-- trace: FR-G05: data-design -->
 
 ## 1. 永続化方針
 ローカルファーストの要件に従い、端末内のSQLiteデータベースに構造化データを保存する。
@@ -82,7 +83,18 @@ CREATE INDEX IF NOT EXISTS idx_games_created_at ON games(created_at DESC);
 <!-- trace: AC-TMGR-43-2: data-design -->
 <!-- trace: AC-TMGR-43-3: data-design -->
 
-## 8. 変更履歴
+## 8. 登録ゲームの削除と関連記録の段階的削除・データ保全（FR-G05 / TMGR-87）
+- 既存の `TBL-01: games` をそのまま利用し、DBスキーマ変更・マイグレーションおよび外部キーへの `ON DELETE CASCADE` 設定は行わない（Confluence テーブル・ファイル要件定義書 v0.1 第8章・TF-D06 および人間承認方針に準拠）。
+- 削除前に対象ゲームIDに紐付く関連記録件数を `GameRelatedRecordGateway.countRelatedRecords(gameId)` で参照し、確認ダイアログに対象ゲーム名と関連記録件数への影響を明示する。キャンセル時は書き込み操作を一切行わず、対象ゲームと関連記録の両方を保持する。
+- 削除確定時は段階的削除として、まず `GameRelatedRecordGateway.deleteRelatedRecords(gameId)` を実行し、成功した場合のみ `LocalGameRepository.deleteGame(gameId)` を実行する。
+- `LocalGameRepository.deleteGame(id)` はトランザクション内で `DELETE FROM games WHERE id = ?` をパラメータバインドで実行する。削除対象行が0件の場合は `StateError` をスローし、他レコードへ影響を与えない。
+- 関連記録削除が失敗した場合はゲーム本体削除へ進まず処理を中断し、ゲーム本体削除が失敗した場合もエラーを通知して既存一覧および他ゲームレコードを保護する。
+- 現時点の DB には `adventure_entries` / `media_assets` テーブルが未実装のため、本番既定実装は `NoopGameRelatedRecordGateway`（件数0・削除無処理）とし、将来の冒険記録・画像テーブル導入時に補償可能な段階的削除実装へ差し替える設計境界を確保する。
+<!-- trace: AC-TMGR-44-1: data-design -->
+<!-- trace: AC-TMGR-44-2: data-design -->
+<!-- trace: AC-TMGR-44-3: data-design -->
+
+## 9. 変更履歴
 | 日付 | チケット | 内容 |
 | --- | --- | --- |
 | 2026-11-29 | TMGR-40 | 初版作成（TBL-01 games 定義・整合性方針） |
@@ -90,3 +102,4 @@ CREATE INDEX IF NOT EXISTS idx_games_created_at ON games(created_at DESC);
 | 2026-11-30 | TMGR-80 | FR-G02 に伴う `platform` 更新トランザクション・NULL許容（空欄クリア）・`created_at` 保持方針を追加 |
 | 2026-12-01 | TMGR-84 | FR-G03 に伴う `play_status` 5状態の永続化・後方互換・他項目保持方針を追加 |
 | 2026-12-01 | TMGR-86 | FR-G04 に伴う読み取り専用タイトル検索・スキーマ非変更・取得失敗時データ保全方針を追加 |
+| 2026-12-01 | TMGR-87 | FR-G05 に伴う段階的削除（`ON DELETE CASCADE` 不使用）・`DELETE FROM games WHERE id = ?` トランザクション・失敗時データ保全方針を追加 |

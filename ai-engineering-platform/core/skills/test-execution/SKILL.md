@@ -11,3 +11,4 @@ description: TMGRのtest-execution工程で使用する。
 根拠と対象SHAを記録する。必須入力や証跡が不足する場合は BLOCKED として統括へ返す。
 
 Flutter変更では flutter-testing と docs/designs/ai-engineering-platform/quality-checks/flutter-quality.md を適用し、対象SHA付きの証跡を取得する。
+Flutterの画面・操作を変更した場合、QAで Androidエミュレータまたは実機に対象のビルドをインストールして起動し、変更に関係する主要な受入シナリオ（正常系、および該当する確認・取消・エラー状態）を操作する。受入条件ごとに端末とOS、対象SHA（未コミット差分がある場合はその範囲）、操作、期待結果と実測結果、画面キャプチャまたは操作ログの保存先を記録する。自動テスト、APK生成、CI成功のみで端末確認を合格にしない。端末を利用できない場合は未実施の理由と確認が残るシナリオを記録し、必須証跡不足として BLOCKED を統括へ返す。

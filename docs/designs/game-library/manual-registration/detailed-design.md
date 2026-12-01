@@ -13,15 +13,17 @@ app/lib/
 └── features/
     └── game_library/
         ├── domain/
-        │   ├── game.dart               # ゲームEntityおよびPlayStatus Enum
-        │   └── game_repository.dart    # GameRepositoryインターフェース
+        │   ├── game.dart                         # ゲームEntityおよびPlayStatus Enum
+        │   ├── game_repository.dart              # GameRepositoryインターフェース
+        │   └── game_related_record_gateway.dart  # 関連記録件数取得・段階的削除の抽象境界
         ├── data/
-        │   └── local_game_repository.dart # ローカル永続化リポジトリ実装
+        │   └── local_game_repository.dart        # ローカル永続化リポジトリ実装
         └── presentation/
-            ├── game_shelf_screen.dart  # SC-03 ゲーム棚画面
-            ├── game_form_screen.dart   # SC-04 ゲーム登録画面
-            ├── game_detail_screen.dart # SC-05 ゲーム詳細画面
-            └── game_controller.dart    # 画面状態管理Controller
+            ├── game_shelf_screen.dart            # SC-03 ゲーム棚画面
+            ├── game_form_screen.dart             # SC-04 ゲーム登録・編集画面
+            ├── game_detail_screen.dart           # SC-05 ゲーム詳細画面
+            ├── play_status_badge.dart            # プレイ状態バッジ共通部品
+            └── game_controller.dart              # 画面状態管理Controller
 ```
 
 ## 2. ドメインモデル設計
@@ -49,9 +51,16 @@ abstract class GameRepository {
   Future<Game?> getGameById(String id);
   Future<void> saveGame(Game game);
   Future<void> updateGame(Game game);
+  Future<void> deleteGame(String id);
+}
+
+abstract class GameRelatedRecordGateway {
+  Future<int> countRelatedRecords(String gameId);
+  Future<void> deleteRelatedRecords(String gameId);
 }
 ```
 <!-- trace: FR-G02: detailed-design -->
+<!-- trace: FR-G05: detailed-design -->
 
 - `Game.copyWithUpdate({required String title, String? platform, PlayStatus? playStatus, DateTime? updatedAt})`:
   - `id` および `createdAt` を保持したまま、タイトルの前後空白トリム（空欄・空白のみは `ArgumentError`）、プラットフォームの前後空白トリム（空欄・空白のみは `null` へ正規化）、プレイ状態、`updatedAt` を更新した `Game` を生成する。
@@ -91,6 +100,36 @@ abstract class GameRepository {
     3. `controller.games.isEmpty`: 登録0件空状態（`Key('empty_shelf_message')`、「ゲームが登録されていません」＋案内＋「ゲームを登録する」ボタン `Key('empty_shelf_register_button')` → SC-04）
     4. `controller.games.isNotEmpty`: `controller.loadErrorMessage != null` の場合は上部にエラーバナー（`Key('shelf_error_banner')`＋再試行ボタン `Key('shelf_retry_button')`）を常に併記しつつ、`controller.filteredGames.isEmpty` なら検索結果0件空状態（`Key('empty_search_result_message')`、「「<検索語>」に一致するゲームが見つかりません」＋案内＋「検索を解除」ボタン `Key('empty_search_clear_button')`）、それ以外は一覧表示（`Key('game_list_view')`）を描画する。
   - 各カードにタイトル・プラットフォーム（登録時）・`PlayStatusBadge`・右向き矢印を表示し、タップで `GameDetailScreen`（SC-05）へ遷移する。SC-03 プレビュー（`library.webp`）にある状態絞り込みチップ・下部4ナビ・設定アイコン・表紙画像は承認済み要件外のため配置しない。
+
+### 2.4 登録ゲームの削除と関連記録影響確認（FR-G05 / TMGR-87）
+<!-- trace: AC-TMGR-44-1: detailed-design -->
+<!-- trace: AC-TMGR-44-2: detailed-design -->
+<!-- trace: AC-TMGR-44-3: detailed-design -->
+- `GameRelatedRecordGateway`（Domain 抽象、`app/lib/features/game_library/domain/game_related_record_gateway.dart`）:
+  - `countRelatedRecords(String gameId)`: 対象ゲームに紐付く関連記録（冒険記録等）の件数を返す。
+  - `deleteRelatedRecords(String gameId)`: 対象ゲームに紐付く関連記録を段階的に削除する。
+  - 既定実装 `NoopGameRelatedRecordGateway`: 現時点では `adventure_entries` / `media_assets` が未実装のため、`countRelatedRecords` は `0`、`deleteRelatedRecords` は無処理とする。
+- `LocalGameRepository.deleteGame(String id)`:
+  - トランザクション内で `DELETE FROM games WHERE id = ?` を実行し、削除件数が `0` 件の場合は `StateError('削除対象のゲームが見つかりません: $id')` をスローして他レコードへの影響を防ぐ。
+- `GameController` の削除関連メソッド:
+  - コンストラクタで任意の `GameRelatedRecordGateway? relatedRecordGateway`（既定 `const NoopGameRelatedRecordGateway()`）を受け取る。
+  - `Future<int?> getRelatedRecordCount(String gameId)`: 削除確認ダイアログ表示前に関連記録件数を取得する。例外発生時は `_errorMessage = '関連記録の確認に失敗しました'` を設定して `null` を返し、確認なしで削除へ進ませない。
+  - `Future<bool> deleteGame(String id)`:
+    1. 処理開始時に `_isLoading = true; _errorMessage = null; notifyListeners();` とする。
+    2. 承認済み方針（D-F01 / TF-D06：`ON DELETE CASCADE` 不使用）に従い、まず `_relatedRecordGateway.deleteRelatedRecords(id)` を実行し、成功した場合のみ `_repository.deleteGame(id)` を実行する段階的削除を行う。
+    3. 削除後に `_games = await _repository.getGames(); _loadErrorMessage = null;` で最新一覧を同期し、`true` を返す。
+    4. いずれかの段階で例外が発生した場合は `_errorMessage = 'ゲームの削除に失敗しました'` を設定して `false` を返し、既存の `_games` を破壊しない（関連記録削除失敗時はゲーム本体削除を行わない）。
+- `GameDetailScreen`（SC-05・StatefulWidget 化）:
+  - 既存「編集」ボタンの下に破壊的操作ボタン「削除」（`Key('game_detail_delete_button')`、`crimsonError` 枠線・アイコン・テキスト、高さ 48dp 以上、`controller != null` 時に表示）を配置する（削除導線は人間承認方針により SC-05 のみに配置し、SC-04 には配置しない）。
+  - 処理中フラグ `_isDeleting` により二重押下を防止する。
+  - 「削除」ボタン押下時:
+    1. `controller.getRelatedRecordCount(currentGame.id)` で関連記録件数を取得。`null`（取得失敗）の場合は `crimsonError` のエラー SnackBar を表示してダイアログを開かずに留まる。
+    2. 削除確認ダイアログ（`AlertDialog`, `Key('game_delete_confirm_dialog')`）を表示する:
+       - タイトル: `ゲームを削除しますか？`
+       - 本文: 対象ゲーム名 `「${currentGame.title}」を削除します。` と関連記録への影響（1件以上: `このゲームに紐付く関連記録（${count}件）もあわせて削除されます。削除後は元に戻せません。` / 0件: `関連記録（0件）を含め、このゲームの情報は元に戻せません。`）。
+       - 操作ボタン: `キャンセル`（`Key('game_delete_cancel_button')`）および `削除する`（`Key('game_delete_confirm_button')`, `crimsonError` 背景 + `onLeather` 文字）。
+    3. キャンセル（またはダイアログ外/戻るによる閉じ）時は削除処理を呼び出さず、対象ゲーム・関連記録ともに保持したまま詳細画面に留まる。
+    4. 確定時は `controller.deleteGame(currentGame.id)` を呼び出し、成功時は詳細画面を閉じて `GameShelfScreen` へ戻り SnackBar「ゲームを削除しました」を表示する（最後の1件削除時は SC-03 の登録0件空状態が表示される）。失敗時は詳細画面に留まり、`crimsonError` のエラー SnackBar を表示する。
 
 ## 3. 入力バリデーション・エラー処理
 - **タイトル入力仕様**:
@@ -189,3 +228,4 @@ abstract class GameRepository {
 | 2026-11-30 | TMGR-80 | FR-G02（`Game.copyWithUpdate`・`GameRepository.updateGame`・`GameController.updateGame`・SC-04編集モード・SC-05編集導線と即時反映）を追加 |
 | 2026-12-01 | TMGR-84 | FR-G03（`PlayStatus.abandoned` 表記を「終了／断念」へ統一＋旧表記互換、SC-03/SC-05共通の古書調 `PlayStatusBadge` を追加） |
 | 2026-12-01 | TMGR-86 | FR-G04（`Game.matchesTitleQuery`・`GameController` 検索状態管理・SC-03 プレビュー基準の検索欄/登録0件/検索0件/エラー再試行UI詳細を追加） |
+| 2026-12-01 | TMGR-87 | FR-G05（`GameRelatedRecordGateway`・`GameRepository.deleteGame`・`LocalGameRepository.deleteGame`・`GameController` 段階的削除・SC-05 削除ボタン/確認ダイアログ/エラー時保持詳細を追加） |

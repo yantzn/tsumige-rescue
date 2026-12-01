@@ -1,14 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../domain/game.dart';
+import '../domain/game_related_record_gateway.dart';
 import '../domain/game_repository.dart';
 
 /// ゲーム棚・登録・詳細の画面状態管理
 class GameController extends ChangeNotifier {
-  GameController({required GameRepository repository})
-    : _repository = repository;
+  GameController({
+    required GameRepository repository,
+    GameRelatedRecordGateway? relatedRecordGateway,
+  }) : _repository = repository,
+       _relatedRecordGateway =
+           relatedRecordGateway ?? const NoopGameRelatedRecordGateway();
 
   final GameRepository _repository;
+  final GameRelatedRecordGateway _relatedRecordGateway;
 
   List<Game> _games = [];
   String _searchQuery = '';
@@ -149,6 +155,44 @@ class GameController extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'ゲームの更新に失敗しました';
       return null;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// 削除確認前に対象ゲームの関連記録件数を取得する
+  Future<int?> getRelatedRecordCount(String gameId) async {
+    _errorMessage = null;
+    try {
+      return await _relatedRecordGateway.countRelatedRecords(gameId);
+    } catch (_) {
+      _errorMessage = '関連記録の確認に失敗しました';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// 対象ゲームと関連記録を段階的に削除する（ON DELETE CASCADE 不使用）
+  Future<bool> deleteGame(String id) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final existing = await _repository.getGameById(id);
+      if (existing == null) {
+        throw StateError('削除対象のゲームが見つかりません: $id');
+      }
+
+      await _relatedRecordGateway.deleteRelatedRecords(id);
+      await _repository.deleteGame(id);
+      _games = await _repository.getGames();
+      _loadErrorMessage = null;
+      return true;
+    } catch (_) {
+      _errorMessage = 'ゲームの削除に失敗しました';
+      return false;
     } finally {
       _isLoading = false;
       notifyListeners();
