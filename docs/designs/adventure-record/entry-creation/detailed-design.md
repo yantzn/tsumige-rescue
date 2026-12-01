@@ -1,102 +1,145 @@
-# 詳細設計書: ゲーム別冒険記録の作成機能
+# 詳細設計書: ゲーム別冒険記録の作成・画像追加機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90） / 機能要件: FR-M01
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91） / 機能要件: FR-M01・FR-M02
 <!-- trace: FR-M01: detailed-design -->
+<!-- trace: FR-M02: detailed-design -->
 
 ## 1. 責務と依存関係
 
-Feature-first MVVM に従い、依存方向を `presentation → domain ← data` に統一する。`domain` は Flutter および `sqflite` に依存しない。
+Feature-first MVVM に従い、依存方向を `presentation → domain ← data` に統一する。`domain` は Flutter および `sqflite` / `image_picker` / `path_provider` に依存しない。
 
 - **`app/lib/app/database/app_database.dart`**（共有データ基盤）
-  - 責務: `games.db` のオープン、スキーマバージョン管理（`schemaVersion = 2`）、`onCreate` および `onUpgrade`（v1→v2）での `games`・`adventure_entries` テーブル作成、クローズ管理。
+  - 責務: `games.db` のオープン、スキーマバージョン管理（`schemaVersion = 3`）、`onCreate` および `onUpgrade`（v1→v2→v3）での `games`・`adventure_entries`・`media_assets` テーブル作成、クローズ管理。
   - 依存: `sqflite`
-- **`app/lib/features/adventure_record/domain/adventure_entry.dart`**（Domain層）
-  - 責務: 冒険記録エンティティ `AdventureEntry` の定義、必須項目バリデーション（`id`・`gameId` の非空、`playedOn` の日付正規化）、改行を保持した任意項目（`comment`・`nextTimeMemo`）の正規化（空白のみ/空文字は `null`、有効テキストは改行・本文をそのまま保持）、DB Map 相互変換。
+- **`app/lib/features/adventure_record/domain/media_asset.dart`**（Domain層）
+  - 責務: 画像参照エンティティ `MediaAsset` の定義、必須項目・相対パス形式（`media/original/...`、パストラバーサル禁止）・MIMEタイプ（`image/jpeg`, `image/png`, `image/webp`）・ファイルサイズ（`1 <= fileSizeBytes <= 20MB`）・`sortOrder >= 0` の検証、DB Map 相互変換。
   - 依存: Dart 標準ライブラリのみ。
+- **`app/lib/features/adventure_record/domain/adventure_image_picker.dart`**（Domain層）
+  - 責務: 画像選択の抽象インターフェース `AdventureImagePicker`、選択候補 `SelectedImageCandidate`（`sourcePath`, `displayName`）、選択結果 `AdventureImagePickResult`（`status`: `selected` / `cancelled` / `accessDenied` / `readFailed`, `candidates`, `message`）、画像取込・保存例外 `MediaStorageException`（種別: `unsupportedFormat` / `fileTooLarge` / `emptyFile` / `invalidPath` / `readFailed` / `writeFailed`）。
+  - 依存: Dart 標準ライブラリのみ。
+- **`app/lib/features/adventure_record/domain/media_storage_service.dart`**（Domain層）
+  - 責務: アプリ管理領域への画像検証・コピー・補償削除・パス解決の抽象インターフェース `MediaStorageService`。
+    - `Future<MediaAsset> importImage({required String mediaId, required String entryId, required String sourcePath, required int sortOrder, DateTime? now})`
+    - `Future<void> deleteManagedFiles(Iterable<String> relativePaths)`
+    - `Future<String?> resolveManagedFilePath(String relativePath)`（安全性検証済みの絶対パス解決、不正パスや存在しない場合は `null` または例外防止）
+    - `Future<void> validateCandidateFile(String sourcePath)`（選択直後の事前検証用：存在・容量・マジックバイト検証）
+  - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
+- **`app/lib/features/adventure_record/domain/adventure_entry.dart`**（Domain層）
+  - 責務: 冒険記録エンティティ `AdventureEntry` の定義（`mediaAssets: List<MediaAsset>` を保持、既定は空リスト `const []`）、必須項目バリデーション、日付正規化、改行保持任意項目正規化、DB Map 相互変換。
+  - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
 - **`app/lib/features/adventure_record/domain/adventure_entry_repository.dart`**（Domain層）
   - 責務: `AdventureEntryRepository` 抽象インターフェース。
-    - `Future<List<AdventureEntry>> getEntriesByGameId(String gameId)`
-    - `Future<void> saveEntry(AdventureEntry entry)`
+    - `Future<List<AdventureEntry>> getEntriesByGameId(String gameId)`（紐付く `mediaAssets` も `sort_order ASC` で結合して返す）
+    - `Future<void> saveEntry(AdventureEntry entry)`（`adventure_entries` と `entry.mediaAssets` を同一トランザクションで保存）
     - `Future<int> countEntriesByGameId(String gameId)`
-    - `Future<void> deleteEntriesByGameId(String gameId)`
+    - `Future<void> deleteEntriesByGameId(String gameId)`（`adventure_entries`・`media_assets`・管理コピー画像を段階的に削除）
+- **`app/lib/features/adventure_record/data/local_media_storage_service.dart`**（Data層）
+  - 責務: `MediaStorageService` のローカルファイル実装。
+  - 端末の元ファイル（`sourcePath`）は読み取り専用でアクセスし、サイズ（1バイト〜20MB）と先頭バイトのマジックバイト（JPEG / PNG / WebP）を検証した後、アプリ専用永続ディレクトリ配下 `media/original/{mediaId}.{ext}` へコピーする。
+  - パス解決・削除時は相対パスに `..` や絶対パス・バックスラッシュ等が含まれていないこと、および正規化後の絶対パスが管理ルート配下であることを必ず検証し、管理領域外のファイルへ一切アクセスしない。
+  - 依存: `dart:io`, `path`, `path_provider`, Domain層。
+- **`app/lib/features/adventure_record/data/device_adventure_image_picker.dart`**（Data層）
+  - 責務: `image_picker` の `ImagePicker.pickMultiImage()` をラップした `AdventureImagePicker` 実装。
+  - 選択結果0件は `AdventureImagePickResult.cancelled()`、`PlatformException` の権限拒否コード（`photo_access_denied` / `camera_access_denied` / `permission_denied` 等）は `AdventureImagePickResult.accessDenied(...)`、その他の例外は `AdventureImagePickResult.readFailed(...)` へ安全に変換する。
 - **`app/lib/features/adventure_record/data/local_adventure_entry_repository.dart`**（Data層）
   - 責務: `AdventureEntryRepository` および `GameRelatedRecordGateway` の SQLite 実装。
-  - `saveEntry` 時にトランザクション内で `games` テーブルの対象 `game_id` 存在確認を行ってから `adventure_entries` へ INSERT する。存在しない `gameId` の場合は `StateError` をスローし、孤立レコードを作らない。
-  - `getEntriesByGameId` は `WHERE game_id = ? ORDER BY played_on DESC, created_at DESC, id ASC` で取得し、別ゲームの記録が混入しないことを保証する。
-  - `countRelatedRecords` / `deleteRelatedRecords` は `GameRelatedRecordGateway` 契約を実装し、TMGR-87 の段階的削除と連携する。
+  - `saveEntry` 時にトランザクション内で `games` 存在確認 → `adventure_entries` INSERT → `media_assets` INSERT を実行。
+  - `getEntriesByGameId` 時に `adventure_entries` と対象 `entry_id` 群の `media_assets` を取得して結合する。
+  - `deleteEntriesByGameId` 時にトランザクションで `media_assets` の `original_path` 一覧を取得してから `media_assets`・`adventure_entries` を削除し、コミット成功後に `MediaStorageService.deleteManagedFiles` で管理コピーファイルを削除する。
 - **`app/lib/features/adventure_record/presentation/adventure_record_controller.dart`**（Presentation層・状態管理）
-  - 責務: `ChangeNotifier` による対象ゲーム別冒険記録の状態管理。
-  - 保持状態:
-    - `Map<String, List<AdventureEntry>> _entriesByGameId`: ゲームIDごとのキャッシュ済み記録一覧
-    - `Set<String> _loadingGameIds`: 読み込み中のゲームID
-    - `bool _isSaving`: 保存処理中フラグ（二重送信防止）
-    - `Map<String, String?> _loadErrorsByGameId`: ゲームIDごとの読み込みエラーメッセージ
-    - `String? _saveErrorMessage`: 保存エラーメッセージ
-  - 提供メソッド:
-    - `List<AdventureEntry> entriesForGame(String gameId)`
-    - `bool isLoadingGame(String gameId)`
-    - `String? loadErrorForGame(String gameId)`
-    - `Future<void> loadEntriesForGame(String gameId)`
-    - `Future<AdventureEntry?> createEntry({required String gameId, required DateTime playedOn, String? comment, String? nextTimeMemo})`
-    - `void clearEntriesForGame(String gameId)`（ゲーム削除後のメモリキャッシュ整合用）
+  - 責務: `ChangeNotifier` による対象ゲーム別冒険記録の状態管理、および画像選択・検証・コピー・補償ロールバック付き保存のオーケストレーション。
+  - 追加提供メソッド:
+    - `Future<AdventureImagePickResult> pickImages()`: `AdventureImagePicker` を呼び出し、選択された各候補に対して `MediaStorageService.validateCandidateFile` で事前検証を実施する。不正ファイルが含まれる場合は有効なファイルと失敗件数／理由を安全に返す（元画像・既存状態は変更しない）。
+    - `Future<AdventureEntry?> createEntry({required String gameId, required DateTime playedOn, String? comment, String? nextTimeMemo, List<SelectedImageCandidate> selectedImages = const []})`:
+      1. `selectedImages` があれば順番に `MediaStorageService.importImage` で管理コピーを作成し、`createdPaths` を追跡する。
+      2. 1枚でもコピー・検証に失敗した場合、`createdPaths` を即座に `deleteManagedFiles` で補償削除し、原因に応じた `_saveErrorMessage` を設定して `null` を返す。
+      3. `AdventureEntry`（`mediaAssets` 付き）を生成し `_repository.saveEntry(entry)` を実行する。
+      4. DB 保存に失敗した場合、`createdPaths` を `deleteManagedFiles` で補償削除し、エラーメッセージを設定して `null` を返す。
+    - `Future<String?> resolveMediaFilePath(String relativePath)`: UI の画像表示用に安全にファイルパスを解決する（View が `path_provider` やファイルシステムを直接操作しないようにする）。
 - **`app/lib/features/adventure_record/presentation/adventure_entry_form_screen.dart`**（SC-06）
-  - 責務: 対象ゲームを引継ぎ、冒険日・感想・次回メモを入力して `AdventureRecordController.createEntry` を呼び出す。写真欄は FR-M02 対象外案内として非活性表示する。
+  - 責務: 対象ゲームを引継ぎ、冒険日・写真（複数枚選択・プレビュー・選択解除・例外通知）・感想・次回メモを入力して `AdventureRecordController.createEntry` を呼び出す。
 - **`app/lib/features/game_library/presentation/game_detail_screen.dart`**（SC-05 拡張）
-  - 責務: `AdventureRecordController`（任意注入、本番では `main.dart` から注入）を受け取り、初期表示時に対象ゲームの冒険記録を読み込み、件数・最終記録日・「冒険を記録する」ボタン・対象ゲームの冒険記録一覧（0件空状態・エラー再試行含む）を表示する。
+  - 責務: 冒険記録一覧カードに保存済み画像（`entry.mediaAssets`）を `sortOrder` 順で表示する。ファイル欠損・デコードエラー時は代替プレースホルダーを表示してクラッシュを防ぐ。
 
-## 2. ドメインモデルと正規化仕様
+## 2. ドメインモデルと正規化・検証仕様
 
 ```dart
+class MediaAsset {
+  final String id;
+  final String entryId;
+  final String originalPath; // 例: media/original/{id}.jpg
+  final String? thumbnailPath;
+  final String mimeType; // image/jpeg, image/png, image/webp
+  final int fileSizeBytes;
+  final int? width;
+  final int? height;
+  final int sortOrder;
+  final DateTime createdAt;
+}
+
 class AdventureEntry {
   final String id;
   final String gameId;
-  final DateTime playedOn; // 時刻を持たないローカル日付 (year, month, day)
+  final DateTime playedOn;
   final String? comment;
   final String? nextTimeMemo;
+  final List<MediaAsset> mediaAssets;
   final DateTime createdAt;
   final DateTime updatedAt;
 }
 ```
 
+- `MediaAsset.validateRelativePath(String path)`:
+  - `media/original/` で始まり、単一ファイル名（`[a-zA-Z0-9_-]+\.(jpg|png|webp)`）のみ許可する。`..`、`/` の重複、`\`、制御文字、絶対パスをすべて拒否する。
+- `MediaAsset.maxFileSizeBytes = 20 * 1024 * 1024`（20MB）。
 - `AdventureEntry.create(...)`:
-  - `id.trim().isEmpty` または `gameId.trim().isEmpty` の場合は `ArgumentError` をスローする。
-  - `playedOn` は `DateTime(playedOn.year, playedOn.month, playedOn.day)` に正規化し、SQLite には ISO-8601 日付文字列 `YYYY-MM-DD`（`formatPlayedOn`）として保存する。
-  - `comment` / `nextTimeMemo` は `trim().isEmpty` のとき `null`、それ以外は改行や本文を改変せずそのまま保持する。
+  - 既存の `id` / `gameId` / `playedOn` / `comment` / `nextTimeMemo` 検証・正規化を維持し、`mediaAssets` は不変リストとして保持する。
 <!-- trace: AC-TMGR-46-1: detailed-design -->
 <!-- trace: AC-TMGR-46-2: detailed-design -->
+<!-- trace: AC-TMGR-45-1: detailed-design -->
+<!-- trace: AC-TMGR-45-2: detailed-design -->
 
 ## 3. 画面状態遷移とイベント処理
 
-### 3.1 SC-05（ゲーム詳細画面）の冒険記録状態
+### 3.1 SC-06（冒険記録の登録画面）の画像選択・保存フロー
 
-1. `initState` で `adventureRecordController?.loadEntriesForGame(widget.game.id)` を非同期実行する。
-2. 読み込み中かつキャッシュ0件の場合はローディング表示を行う。
-3. 読み込み成功かつ0件の場合は「まだ冒険記録がありません」の空状態カードを表示する。
-4. 読み込み成功かつ1件以上の場合は、対象ゲームの記録件数・最終記録日（先頭レコードの `playedOn`）・記録カード一覧を表示する。
-5. 読み込み失敗時は、既存キャッシュがあれば消去せず保持したまま上部にエラーバナーと「再試行」ボタンを表示し、キャッシュが0件ならエラーカードと「再試行」ボタンを表示する。
-6. 「冒険を記録する」ボタンタップで `AdventureEntryFormScreen(game: currentGame, controller: adventureRecordController)` へ遷移する。
-7. ゲーム削除成功時（FR-G05）は `adventureRecordController?.clearEntriesForGame(currentGame.id)` でキャッシュを整合させ、SC-03 へ戻る。
+1. 初期状態: `_selectedImages = []`（空リスト）、`_isPickingImages = false`、`_isSubmitting = false`。
+2. 「画像を選ぶ」／「画像を追加」タップ:
+   - `_isSubmitting` または `_isPickingImages` が `true` の場合は多重起動を抑止する。
+   - `_isPickingImages = true` とし、`widget.controller.pickImages()` を呼び出す。
+   - 結果ハンドリング:
+     - `selected`: 検証を通過した候補を `_selectedImages` の末尾に追加する（同一 `sourcePath` の重複追加は抑止）。一部に非対応・読込失敗ファイルが混在していた場合は、有効な画像を追加しつつ失敗分がある旨のエラー通知を表示する。
+     - `cancelled`: 何も変更せず、既存の `_selectedImages` と入力内容を保持する（エラー通知なし）。
+     - `accessDenied`: 封蝋の深紅（`#A62C2B`）のエラーバナー／SnackBar で権限拒否を通知し、既存の `_selectedImages` と入力内容を保持する。
+     - `readFailed`: 封蝋の深紅で読み込み失敗理由を通知し、既存の `_selectedImages` と入力内容を保持する。
+3. プレビューカードの「外す」タップ:
+   - `_selectedImages` から対象候補のみを除去する。端末の元画像には一切触れない。
+4. 「保存する」タップ:
+   - `_isSubmitting = true` とし、`widget.controller.createEntry(..., selectedImages: _selectedImages)` を実行する。
+   - 成功時: `SnackBar('冒険記録を保存しました')` を表示して SC-05 へ戻る。
+   - 失敗時: `_isSubmitting = false` に戻し、封蝋エラー通知を表示して SC-06 に留まり、`_selectedImages`・感想・次回メモをすべて保持する。
+5. 「キャンセル」または戻るタップ:
+   - 書き込みを行わず SC-05 へ戻る。
 
-### 3.2 SC-06（冒険記録の登録画面）の状態遷移
+### 3.2 SC-05（ゲーム詳細画面）の保存済み画像表示
 
-1. 初期状態: `game`（必須引継ぎ）、`_selectedDate = DateTime.now()`（当日日付に正規化）、`_commentController` 空、`_nextTimeMemoController` 空、`_isSubmitting = false`。
-2. 日付フィールドタップ: `showDatePicker`（範囲 `2000-01-01`〜`2100-12-31`、初期値 `_selectedDate`）を表示し、選択確定で `_selectedDate` を更新、キャンセル時は変更しない。
-3. 「保存する」タップ:
-   - `_isSubmitting` が `true` の場合は二重送信を抑止する。
-   - `_isSubmitting = true` とし、入力欄とボタンを無効化して `controller.createEntry(...)` を実行する。
-   - 成功（非null返却）時: `SnackBar('冒険記録を保存しました')` を表示し、`Navigator.of(context).pop(createdEntry)` で SC-05 へ戻る。
-   - 失敗（`null`返却）時: `_isSubmitting = false` に戻し、`SnackBar`（背景 `#A62C2B`）でエラーメッセージを表示して SC-06 に留まる。入力内容はすべて保持される。
-4. 「キャンセル」またはヘッダー戻るタップ: 保存処理中でなければ `Navigator.of(context).pop()` で SC-05 へ戻る（書き込みは一切行わない）。
+1. `_AdventureEntryCard` は `entry.mediaAssets` が1件以上ある場合、`sortOrder` 順で画像サムネイル帯を表示する。
+2. 各画像は `adventureRecordController.resolveMediaFilePath(asset.originalPath)` 経由で解決されたファイルパスから表示し、`cacheWidth` を指定してメモリ使用量を抑える。
+3. ファイルが存在しない場合、パス解決に失敗した場合、または `Image.file` の `errorBuilder` が呼ばれた場合は、クラッシュさせず「画像を読み込めませんでした」の古書調代替枠を表示する。
 
 ## 4. 異常時の処理とデータ保全
 
-- **DB書き込み失敗・例外**: `LocalAdventureEntryRepository.saveEntry` のトランザクションがロールバックされ、既存の `games`・他ゲームの `adventure_entries`・同一ゲームの既存 `adventure_entries` は一切影響を受けない。
-- **対象ゲーム未存在（削除済みゲームへの保存）**: `saveEntry` 内の存在チェックで `StateError` を発生させ、孤立した冒険記録の登録を防ぐ。Controller はエラーメッセージ「対象のゲームが見つからないため保存できませんでした」を設定して `null` を返す。
-- **一覧読み込み失敗**: `loadEntriesForGame` で例外を捕捉し、`_entriesByGameId[gameId]` の既存データを消去せず `_loadErrorsByGameId[gameId]` にエラーを設定する。
+- **選択取消**: 状態変化なし。既存の選択済み画像、入力テキスト、端末の元画像、既存記録をすべて保持する。
+- **アクセス拒否**: 封蝋エラー通知を表示。アプリをクラッシュさせず、写真なしでの保存や既存データ閲覧を継続できる。
+- **読み込み失敗（存在しない・空ファイル・非対応形式・20MB超過・IOエラー）**: 対象画像を拒否しエラー通知を表示。元画像・他の有効な選択画像・既存記録を保持する。
+- **保存途中の部分失敗（コピー失敗・DB失敗）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。端末の元画像・既存 DB レコード・既存の管理コピー画像には一切影響を与えない。
+- **保存後のファイル欠損**: 欠損を安全にハンドリングして代替表示を行い、同一記録の日付・感想・次回メモや他の記録の表示を維持する。
 <!-- trace: AC-TMGR-46-3: detailed-design -->
+<!-- trace: AC-TMGR-45-3: detailed-design -->
 
 ## 5. 変更履歴
 
 | 日付       | チケット | 内容 |
 | ---------- | -------- | ---- |
 | 2026-12-01 | TMGR-88  | 初版作成（AppDatabase 抽出、AdventureEntry ドメイン/リポジトリ/コントローラ、SC-06 フォーム・SC-05 連携） |
+| 2026-12-01 | TMGR-94  | MediaAsset・AdventureImagePicker・MediaStorageService・LocalMediaStorageService・補償ロールバック・SC-06画像UI・SC-05画像表示と欠損代替を追加 |

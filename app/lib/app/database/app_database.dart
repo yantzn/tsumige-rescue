@@ -6,8 +6,8 @@ class AppDatabase {
     : _factory = factory ?? databaseFactory,
       _databasePath = databasePath;
 
-  /// 現在のスキーマバージョン（v1: games, v2: adventure_entries追加）
-  static const int schemaVersion = 2;
+  /// 現在のスキーマバージョン（v1: games, v2: adventure_entries, v3: media_assets追加）
+  static const int schemaVersion = 3;
 
   final DatabaseFactory _factory;
   final String? _databasePath;
@@ -44,10 +44,14 @@ class AppDatabase {
         onCreate: (db, _) async {
           await _createGamesTable(db);
           await _createAdventureEntriesTable(db);
+          await _createMediaAssetsTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await _createAdventureEntriesTable(db);
+          }
+          if (oldVersion < 3) {
+            await _createMediaAssetsTable(db);
           }
         },
       ),
@@ -85,6 +89,27 @@ class AppDatabase {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_adventure_entries_game_played
       ON adventure_entries(game_id, played_on DESC, created_at DESC, id ASC)
+    ''');
+  }
+
+  static Future<void> _createMediaAssetsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS media_assets (
+        id TEXT PRIMARY KEY NOT NULL,
+        entry_id TEXT NOT NULL CHECK (length(trim(entry_id)) > 0),
+        original_path TEXT NOT NULL CHECK (length(trim(original_path)) > 0),
+        thumbnail_path TEXT,
+        mime_type TEXT NOT NULL CHECK (length(trim(mime_type)) > 0),
+        file_size_bytes INTEGER NOT NULL CHECK (file_size_bytes > 0),
+        width INTEGER,
+        height INTEGER,
+        sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
+      ON media_assets(entry_id, sort_order ASC, id ASC)
     ''');
   }
 

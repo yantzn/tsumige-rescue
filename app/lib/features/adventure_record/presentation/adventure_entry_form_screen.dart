@@ -1,11 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/antique_book_theme.dart';
 import '../../game_library/domain/game.dart';
 import '../domain/adventure_entry.dart';
+import '../domain/adventure_image_picker.dart';
 import 'adventure_record_controller.dart';
 
-/// SC-06: 冒険記録の登録画面（FR-M01）
+/// SC-06: 冒険記録の登録画面（FR-M01・FR-M02）
 class AdventureEntryFormScreen extends StatefulWidget {
   const AdventureEntryFormScreen({
     super.key,
@@ -27,7 +30,10 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
   late DateTime _selectedDate;
   final _commentController = TextEditingController();
   final _nextTimeMemoController = TextEditingController();
+  final List<SelectedImageCandidate> _selectedImages = [];
+  bool _isPickingImages = false;
   bool _isSubmitting = false;
+  String? _photoErrorMessage;
 
   @override
   void initState() {
@@ -52,7 +58,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
   }
 
   Future<void> _pickDate() async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || _isPickingImages) return;
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
@@ -69,8 +75,74 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
     }
   }
 
+  Future<void> _handlePickImages() async {
+    if (_isSubmitting || _isPickingImages) return;
+
+    setState(() {
+      _isPickingImages = true;
+      _photoErrorMessage = null;
+    });
+
+    final result = await widget.controller.pickImages();
+    if (!mounted) return;
+
+    switch (result.status) {
+      case AdventureImagePickStatus.selected:
+        setState(() {
+          _isPickingImages = false;
+          final existingPaths = _selectedImages
+              .map((item) => item.sourcePath)
+              .toSet();
+          for (final candidate in result.candidates) {
+            if (existingPaths.add(candidate.sourcePath)) {
+              _selectedImages.add(candidate);
+            }
+          }
+          _photoErrorMessage = result.message;
+        });
+        if (result.message != null) {
+          _showErrorSnackBar(result.message!);
+        }
+      case AdventureImagePickStatus.cancelled:
+        setState(() {
+          _isPickingImages = false;
+        });
+      case AdventureImagePickStatus.accessDenied:
+      case AdventureImagePickStatus.readFailed:
+        final message = result.message ?? '画像の読み込みに失敗しました。別の画像でお試しください。';
+        setState(() {
+          _isPickingImages = false;
+          _photoErrorMessage = message;
+        });
+        _showErrorSnackBar(message);
+    }
+  }
+
+  void _removeSelectedImage(int index) {
+    if (_isSubmitting || _isPickingImages) return;
+    if (index < 0 || index >= _selectedImages.length) return;
+    setState(() {
+      _selectedImages.removeAt(index);
+      _photoErrorMessage = null;
+    });
+  }
+
+  void _showErrorSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: const TextStyle(color: AntiqueBookColors.onLeather),
+          ),
+          backgroundColor: AntiqueBookColors.crimsonError,
+        ),
+      );
+  }
+
   Future<void> _handleSave() async {
-    if (_isSubmitting) return;
+    if (_isSubmitting || _isPickingImages) return;
 
     setState(() => _isSubmitting = true);
 
@@ -79,6 +151,9 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
       playedOn: _selectedDate,
       comment: _commentController.text,
       nextTimeMemo: _nextTimeMemoController.text,
+      selectedImages: List<SelectedImageCandidate>.unmodifiable(
+        _selectedImages,
+      ),
     );
 
     if (!mounted) return;
@@ -91,26 +166,136 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
     } else {
       setState(() => _isSubmitting = false);
       final error = widget.controller.saveErrorMessage ?? '冒険記録の保存に失敗しました';
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              error,
-              style: const TextStyle(color: AntiqueBookColors.onLeather),
-            ),
-            backgroundColor: AntiqueBookColors.crimsonError,
-          ),
-        );
+      _showErrorSnackBar(error);
     }
+  }
+
+  Widget _buildPhotoSection() {
+    final busy = _isSubmitting || _isPickingImages;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_selectedImages.isEmpty)
+          Container(
+            key: const Key('adventure_photo_empty_state'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.agedPaperSurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AntiqueBookColors.borderDefault,
+                width: 1.2,
+              ),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.photo_library_outlined,
+                  size: 20,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '写真は任意です。端末から複数枚選べます（JPEG・PNG・WebP、1枚20MBまで）。元画像は変更・削除されません。',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: AntiqueBookColors.inkSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Column(
+            key: const Key('adventure_photo_preview_list'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < _selectedImages.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _SelectedPhotoPreviewCard(
+                    key: Key('adventure_photo_preview_$i'),
+                    candidate: _selectedImages[i],
+                    index: i,
+                    disabled: busy,
+                    onRemove: () => _removeSelectedImage(i),
+                  ),
+                ),
+            ],
+          ),
+        if (_photoErrorMessage != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('adventure_photo_error_banner'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.errorSurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AntiqueBookColors.crimsonError,
+                width: 1.2,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 18,
+                  color: AntiqueBookColors.crimsonError,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _photoErrorMessage!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      color: AntiqueBookColors.crimsonError,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const Key('adventure_photo_pick_button'),
+          onPressed: busy ? null : _handlePickImages,
+          icon: _isPickingImages
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AntiqueBookColors.leatherPrimary,
+                  ),
+                )
+              : const Icon(Icons.add_photo_alternate_outlined, size: 20),
+          label: Text(
+            _isPickingImages
+                ? '画像を読み込み中...'
+                : (_selectedImages.isEmpty ? '画像を選ぶ' : '画像を追加'),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final busy = _isSubmitting || _isPickingImages;
 
     return PopScope(
-      canPop: !_isSubmitting,
+      canPop: !busy,
       child: Scaffold(
         appBar: AppBar(
           toolbarHeight: 64,
@@ -126,9 +311,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                   child: InkWell(
                     key: const Key('adventure_form_back_button'),
                     borderRadius: BorderRadius.circular(10),
-                    onTap: _isSubmitting
-                        ? null
-                        : () => Navigator.of(context).pop(),
+                    onTap: busy ? null : () => Navigator.of(context).pop(),
                     child: SizedBox(
                       width: 48,
                       height: 48,
@@ -299,12 +482,12 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                         child: InkWell(
                           key: const Key('adventure_date_field'),
                           borderRadius: BorderRadius.circular(10),
-                          onTap: _isSubmitting ? null : _pickDate,
+                          onTap: busy ? null : _pickDate,
                           child: Ink(
                             height: 54,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
-                              color: _isSubmitting
+                              color: busy
                                   ? AntiqueBookColors.disabledSurface
                                   : AntiqueBookColors.paperSurface,
                               borderRadius: BorderRadius.circular(10),
@@ -346,39 +529,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Container(
-                        key: const Key('adventure_photo_placeholder'),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AntiqueBookColors.agedPaperSurface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: AntiqueBookColors.borderDefault,
-                            width: 1.2,
-                          ),
-                        ),
-                        child: const Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.photo_library_outlined,
-                              size: 20,
-                              color: AntiqueBookColors.inkSecondary,
-                            ),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                '画像の選択・追加は次期対応（FR-M02）です。写真なしでも冒険記録を保存できます。',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.5,
-                                  color: AntiqueBookColors.inkSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      _buildPhotoSection(),
                       const SizedBox(height: 20),
                       const Text(
                         '記録・感想（任意）',
@@ -392,7 +543,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                       TextField(
                         key: const Key('adventure_comment_field'),
                         controller: _commentController,
-                        enabled: !_isSubmitting,
+                        enabled: !busy,
                         minLines: 4,
                         maxLines: 8,
                         keyboardType: TextInputType.multiline,
@@ -413,7 +564,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                       TextField(
                         key: const Key('adventure_next_memo_field'),
                         controller: _nextTimeMemoController,
-                        enabled: !_isSubmitting,
+                        enabled: !busy,
                         minLines: 3,
                         maxLines: 6,
                         keyboardType: TextInputType.multiline,
@@ -424,7 +575,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                       const SizedBox(height: 24),
                       ElevatedButton(
                         key: const Key('adventure_save_button'),
-                        onPressed: _isSubmitting ? null : _handleSave,
+                        onPressed: busy ? null : _handleSave,
                         child: _isSubmitting
                             ? const SizedBox(
                                 width: 20,
@@ -439,7 +590,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                       const SizedBox(height: 12),
                       OutlinedButton(
                         key: const Key('adventure_cancel_button'),
-                        onPressed: _isSubmitting
+                        onPressed: busy
                             ? null
                             : () => Navigator.of(context).pop(),
                         child: const Text('キャンセル'),
@@ -451,6 +602,101 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SelectedPhotoPreviewCard extends StatelessWidget {
+  const _SelectedPhotoPreviewCard({
+    super.key,
+    required this.candidate,
+    required this.index,
+    required this.disabled,
+    required this.onRemove,
+  });
+
+  final SelectedImageCandidate candidate;
+  final int index;
+  final bool disabled;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.agedPaperSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 160,
+              child: Image.file(
+                File(candidate.sourcePath),
+                fit: BoxFit.cover,
+                cacheWidth: 800,
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    color: AntiqueBookColors.paperSurface,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(12),
+                    child: const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.broken_image_outlined,
+                          size: 28,
+                          color: AntiqueBookColors.inkSecondary,
+                        ),
+                        SizedBox(height: 6),
+                        Text(
+                          '画像をプレビューできませんでした',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AntiqueBookColors.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  candidate.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: Key('adventure_photo_remove_$index'),
+                onPressed: disabled ? null : onRemove,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(72, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                child: const Text('外す'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

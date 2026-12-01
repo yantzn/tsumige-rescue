@@ -135,7 +135,9 @@ void main() {
   });
 
   group('SC-06 / SC-05 Widget Tests (WT-M01〜WT-M05)', () {
-    testWidgets('WT-M01: SC-06 古書調UI・FR-M02写真案内・ボタン高さ48dp以上', (tester) async {
+    testWidgets('WT-M01: SC-06 古書調UI・写真空状態・画像選択ボタン・ボタン高さ48dp以上', (
+      tester,
+    ) async {
       final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
       final repo = _InMemoryAdventureEntryRepository();
       final ctrl = AdventureRecordController(repository: repo);
@@ -156,17 +158,22 @@ void main() {
       expect(find.text('遺跡のエコーズ'), findsOneWidget);
       expect(find.text('2026/12/01'), findsOneWidget);
       expect(
-        find.text('画像の選択・追加は次期対応（FR-M02）です。写真なしでも冒険記録を保存できます。'),
+        find.byKey(const Key('adventure_photo_empty_state')),
         findsOneWidget,
       );
+      expect(find.text('画像を選ぶ'), findsOneWidget);
       expect(find.text('次回プレイメモ（任意・非公開）'), findsOneWidget);
 
+      final pickSize = tester.getSize(
+        find.byKey(const Key('adventure_photo_pick_button')),
+      );
       final saveSize = tester.getSize(
         find.byKey(const Key('adventure_save_button')),
       );
       final cancelSize = tester.getSize(
         find.byKey(const Key('adventure_cancel_button')),
       );
+      expect(pickSize.height, greaterThanOrEqualTo(48));
       expect(saveSize.height, greaterThanOrEqualTo(48));
       expect(cancelSize.height, greaterThanOrEqualTo(48));
     });
