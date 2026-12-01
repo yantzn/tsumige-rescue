@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
 import 'game_controller.dart';
 import 'game_detail_screen.dart';
 
 /// SC-04: ゲーム登録・編集画面
 class GameFormScreen extends StatefulWidget {
-  const GameFormScreen({super.key, required this.controller, this.initialGame});
+  const GameFormScreen({
+    super.key,
+    required this.controller,
+    this.adventureRecordController,
+    this.initialGame,
+  });
 
   final GameController controller;
+  final AdventureRecordController? adventureRecordController;
   final Game? initialGame;
 
   @override
@@ -81,6 +88,7 @@ class _GameFormScreenState extends State<GameFormScreen> {
             builder: (context) => GameDetailScreen(
               game: savedGame!,
               controller: widget.controller,
+              adventureRecordController: widget.adventureRecordController,
             ),
           ),
         );

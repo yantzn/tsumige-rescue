@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+
+import 'app/database/app_database.dart';
 import 'app/theme/antique_book_theme.dart';
+import 'features/adventure_record/data/local_adventure_entry_repository.dart';
+import 'features/adventure_record/presentation/adventure_record_controller.dart';
 import 'features/game_library/data/local_game_repository.dart';
 import 'features/game_library/presentation/game_controller.dart';
 import 'features/game_library/presentation/game_shelf_screen.dart';
@@ -7,24 +11,45 @@ import 'features/game_library/presentation/game_shelf_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final repository = LocalGameRepository();
-  final controller = GameController(repository: repository);
-  await controller.loadGames();
+  final database = AppDatabase();
+  final adventureRepository = LocalAdventureEntryRepository(database: database);
+  final gameRepository = LocalGameRepository(database: database);
+  final gameController = GameController(
+    repository: gameRepository,
+    relatedRecordGateway: adventureRepository,
+  );
+  final adventureRecordController = AdventureRecordController(
+    repository: adventureRepository,
+  );
+  await gameController.loadGames();
 
-  runApp(TsumigeRescueApp(controller: controller));
+  runApp(
+    TsumigeRescueApp(
+      controller: gameController,
+      adventureRecordController: adventureRecordController,
+    ),
+  );
 }
 
 class TsumigeRescueApp extends StatelessWidget {
-  const TsumigeRescueApp({super.key, required this.controller});
+  const TsumigeRescueApp({
+    super.key,
+    required this.controller,
+    this.adventureRecordController,
+  });
 
   final GameController controller;
+  final AdventureRecordController? adventureRecordController;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: '積みゲー救出隊',
       theme: AntiqueBookTheme.lightTheme,
-      home: GameShelfScreen(controller: controller),
+      home: GameShelfScreen(
+        controller: controller,
+        adventureRecordController: adventureRecordController,
+      ),
     );
   }
 }
