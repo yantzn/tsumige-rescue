@@ -6,23 +6,164 @@ import 'game_form_screen.dart';
 import 'play_status_badge.dart';
 
 /// SC-05: ゲーム詳細画面
-class GameDetailScreen extends StatelessWidget {
+class GameDetailScreen extends StatefulWidget {
   const GameDetailScreen({super.key, required this.game, this.controller});
 
   final Game game;
   final GameController? controller;
 
   @override
+  State<GameDetailScreen> createState() => _GameDetailScreenState();
+}
+
+class _GameDetailScreenState extends State<GameDetailScreen> {
+  bool _isDeleteFlowActive = false;
+  bool _isExecutingDelete = false;
+
+  Future<void> _handleDelete(Game currentGame) async {
+    final ctrl = widget.controller;
+    if (_isDeleteFlowActive || ctrl == null) {
+      return;
+    }
+
+    setState(() => _isDeleteFlowActive = true);
+
+    final relatedRecordCount = await ctrl.getRelatedRecordCount(currentGame.id);
+    if (!mounted) return;
+
+    if (relatedRecordCount == null) {
+      setState(() => _isDeleteFlowActive = false);
+      final error = ctrl.errorMessage ?? '関連記録の確認に失敗しました';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error,
+              style: const TextStyle(color: AntiqueBookColors.onLeather),
+            ),
+            backgroundColor: AntiqueBookColors.crimsonError,
+          ),
+        );
+      return;
+    }
+
+    final impactMessage = relatedRecordCount > 0
+        ? 'このゲームに紐付く関連記録（$relatedRecordCount件）もあわせて削除されます。削除後は元に戻せません。'
+        : '関連記録（0件）を含め、このゲームの情報は元に戻せません。';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('game_delete_confirm_dialog'),
+          backgroundColor: AntiqueBookColors.paperSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(
+              color: AntiqueBookColors.borderDefault,
+              width: 1.2,
+            ),
+          ),
+          title: const Text(
+            'ゲームを削除しますか？',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AntiqueBookColors.inkPrimary,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '「${currentGame.title}」を削除します。',
+                key: const Key('game_delete_target_title'),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AntiqueBookColors.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                impactMessage,
+                key: const Key('game_delete_impact_message'),
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              key: const Key('game_delete_cancel_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              key: const Key('game_delete_confirm_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AntiqueBookColors.crimsonError,
+                foregroundColor: AntiqueBookColors.onLeather,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('削除する'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (confirmed != true) {
+      setState(() => _isDeleteFlowActive = false);
+      return;
+    }
+
+    setState(() => _isExecutingDelete = true);
+    final deleted = await ctrl.deleteGame(currentGame.id);
+    if (!mounted) return;
+
+    if (deleted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('ゲームを削除しました')));
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() {
+        _isExecutingDelete = false;
+        _isDeleteFlowActive = false;
+      });
+      final error = ctrl.errorMessage ?? 'ゲームの削除に失敗しました';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error,
+              style: const TextStyle(color: AntiqueBookColors.onLeather),
+            ),
+            backgroundColor: AntiqueBookColors.crimsonError,
+          ),
+        );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final ctrl = controller;
+    final ctrl = widget.controller;
     if (ctrl == null) {
-      return _buildScaffold(context, game);
+      return _buildScaffold(context, widget.game);
     }
 
     return AnimatedBuilder(
       animation: ctrl,
       builder: (context, _) {
-        final currentGame = ctrl.findGameById(game.id) ?? game;
+        final currentGame = ctrl.findGameById(widget.game.id) ?? widget.game;
         return _buildScaffold(context, currentGame);
       },
     );
@@ -167,24 +308,55 @@ class GameDetailScreen extends StatelessWidget {
                       label: '登録日時',
                       value: _formatDate(currentGame.createdAt),
                     ),
-                    if (controller != null) ...[
+                    if (widget.controller != null) ...[
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           key: const Key('game_detail_edit_button'),
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (context) => GameFormScreen(
-                                  controller: controller!,
-                                  initialGame: currentGame,
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: _isDeleteFlowActive
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (context) => GameFormScreen(
+                                        controller: widget.controller!,
+                                        initialGame: currentGame,
+                                      ),
+                                    ),
+                                  );
+                                },
                           icon: const Icon(Icons.edit_outlined, size: 18),
                           label: const Text('編集'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('game_detail_delete_button'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AntiqueBookColors.crimsonError,
+                            side: const BorderSide(
+                              color: AntiqueBookColors.crimsonError,
+                              width: 1.2,
+                            ),
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: _isDeleteFlowActive
+                              ? null
+                              : () => _handleDelete(currentGame),
+                          icon: _isExecutingDelete
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AntiqueBookColors.disabledText,
+                                  ),
+                                )
+                              : const Icon(Icons.delete_outline, size: 18),
+                          label: Text(_isExecutingDelete ? '削除中...' : '削除'),
                         ),
                       ),
                     ],

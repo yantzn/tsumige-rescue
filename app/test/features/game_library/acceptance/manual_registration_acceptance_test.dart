@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:app/features/game_library/data/local_game_repository.dart';
 import 'package:app/features/game_library/domain/game.dart';
+import 'package:app/features/game_library/domain/game_related_record_gateway.dart';
 import 'package:app/features/game_library/domain/game_repository.dart';
 import 'package:app/features/game_library/presentation/game_controller.dart';
 import 'package:app/main.dart';
@@ -14,6 +15,8 @@ class _FaultInjectableGameRepository implements GameRepository {
 
   final GameRepository _inner;
   bool failOnGetGames = false;
+  bool failOnDeleteGame = false;
+  final List<String> operationLog = [];
 
   @override
   Future<List<Game>> getGames() {
@@ -31,6 +34,52 @@ class _FaultInjectableGameRepository implements GameRepository {
 
   @override
   Future<void> updateGame(Game game) => _inner.updateGame(game);
+
+  @override
+  Future<void> deleteGame(String id) {
+    operationLog.add('deleteGame:$id');
+    if (failOnDeleteGame) {
+      return Future<void>.error(Exception('模擬削除エラー'));
+    }
+    return _inner.deleteGame(id);
+  }
+}
+
+class _AcceptanceRelatedRecordGateway implements GameRelatedRecordGateway {
+  _AcceptanceRelatedRecordGateway({
+    Map<String, List<String>>? initialRecords,
+    List<String>? sharedOperationLog,
+  }) : _recordsByGameId = {
+         if (initialRecords != null)
+           for (final entry in initialRecords.entries)
+             entry.key: List<String>.from(entry.value),
+       },
+       _operationLog = sharedOperationLog ?? [];
+
+  final Map<String, List<String>> _recordsByGameId;
+  final List<String> _operationLog;
+  bool failOnCount = false;
+  bool failOnDelete = false;
+
+  List<String> recordsFor(String gameId) =>
+      List<String>.unmodifiable(_recordsByGameId[gameId] ?? const []);
+
+  @override
+  Future<int> countRelatedRecords(String gameId) async {
+    if (failOnCount) {
+      throw Exception('模擬関連記録件数取得エラー');
+    }
+    return _recordsByGameId[gameId]?.length ?? 0;
+  }
+
+  @override
+  Future<void> deleteRelatedRecords(String gameId) async {
+    _operationLog.add('deleteRelatedRecords:$gameId');
+    if (failOnDelete) {
+      throw Exception('模擬関連記録削除エラー');
+    }
+    _recordsByGameId.remove(gameId);
+  }
 }
 
 void main() {
@@ -52,13 +101,17 @@ void main() {
     });
 
     Future<(LocalGameRepository, GameController)> launchAppSession(
-      WidgetTester tester,
-    ) async {
+      WidgetTester tester, {
+      GameRelatedRecordGateway? relatedRecordGateway,
+    }) async {
       final repository = LocalGameRepository(
         factory: databaseFactoryFfi,
         databasePath: dbPath,
       );
-      final controller = GameController(repository: repository);
+      final controller = GameController(
+        repository: repository,
+        relatedRecordGateway: relatedRecordGateway,
+      );
       await tester.runAsync(() => controller.loadGames());
       await tester.pumpWidget(TsumigeRescueApp(controller: controller));
       await tester.pumpAndSettle();
@@ -1017,6 +1070,360 @@ void main() {
 
       expect(find.byKey(const Key('shelf_error_banner')), findsNothing);
       expect(find.text('風の草原のレシピ'), findsOneWidget);
+    });
+
+    testWidgets('AT-13: 編集後の永続保持と、削除確認ダイアログ表示後のキャンセル時にゲーム・関連記録・他ゲームがすべて維持される', (
+      tester,
+    ) async {
+      final seedRepo = LocalGameRepository(
+        factory: databaseFactoryFfi,
+        databasePath: dbPath,
+      );
+      await tester.runAsync(() async {
+        await seedRepo.saveGame(
+          Game.create(
+            id: 'at13-target',
+            title: '旧タイトルの冒険',
+            platform: 'Nintendo Switch',
+            playStatus: PlayStatus.playing,
+            createdAt: DateTime(2026, 12, 1, 10, 0),
+          ),
+        );
+        await seedRepo.saveGame(
+          Game.create(
+            id: 'at13-other',
+            title: '保持される別ゲーム',
+            platform: 'PS5',
+            playStatus: PlayStatus.paused,
+            createdAt: DateTime(2026, 12, 1, 9, 0),
+          ),
+        );
+        await seedRepo.close();
+      });
+
+      final relatedGateway = _AcceptanceRelatedRecordGateway(
+        initialRecords: {
+          'at13-target': ['冒険記録1', '冒険記録2'],
+          'at13-other': ['別ゲームの冒険記録'],
+        },
+      );
+      final (repo1, _) = await launchAppSession(
+        tester,
+        relatedRecordGateway: relatedGateway,
+      );
+      addTearDown(() => tester.runAsync(() => repo1.close()));
+
+      // 1. 詳細画面から編集し、タイトル・プラットフォーム・プレイ状態を更新
+      await tester.tap(find.text('旧タイトルの冒険'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('game_detail_edit_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('game_title_input')),
+        '改訂版・古書の冒険',
+      );
+      await tester.enterText(
+        find.byKey(const Key('game_platform_input')),
+        'Steam',
+      );
+      final dropdown = find.byKey(const Key('game_play_status_select'));
+      await tester.ensureVisible(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('クリア済み').last);
+      await tester.pumpAndSettle();
+
+      final saveButton = find.byKey(const Key('game_form_save_button'));
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(saveButton);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('改訂版・古書の冒険'), findsOneWidget);
+      expect(find.text('Steam'), findsOneWidget);
+      expect(find.text('クリア済み'), findsOneWidget);
+
+      // 2. 削除ボタンを押下し、対象ゲーム名と関連記録件数の影響表示を確認したうえでキャンセル
+      final deleteButton = find.byKey(const Key('game_detail_delete_button'));
+      await tester.ensureVisible(deleteButton);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('game_delete_confirm_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('「改訂版・古書の冒険」を削除します。'), findsOneWidget);
+      expect(find.textContaining('関連記録（2件）'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('game_delete_cancel_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('game_delete_confirm_dialog')), findsNothing);
+      expect(find.text('改訂版・古書の冒険'), findsOneWidget);
+      expect(relatedGateway.recordsFor('at13-target'), ['冒険記録1', '冒険記録2']);
+      expect(relatedGateway.recordsFor('at13-other'), ['別ゲームの冒険記録']);
+
+      // 3. アプリ再起動相当後も編集結果と関連記録・他ゲームがすべて維持される
+      await tester.runAsync(() => repo1.close());
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      final (repo2, _) = await launchAppSession(
+        tester,
+        relatedRecordGateway: relatedGateway,
+      );
+      addTearDown(() => tester.runAsync(() => repo2.close()));
+
+      expect(find.text('改訂版・古書の冒険'), findsOneWidget);
+      expect(find.text('保持される別ゲーム'), findsOneWidget);
+      expect(relatedGateway.recordsFor('at13-target').length, 2);
+    });
+
+    testWidgets(
+      'AT-14: 削除確定時に関連記録→ゲーム本体の順で段階削除され、他ゲームと他関連記録は保持され、最後の1件削除で0件空状態になる',
+      (tester) async {
+        final seedRepo = LocalGameRepository(
+          factory: databaseFactoryFfi,
+          databasePath: dbPath,
+        );
+        await tester.runAsync(() async {
+          await seedRepo.saveGame(
+            Game.create(
+              id: 'at14-target',
+              title: '削除確定テストゲーム',
+              platform: 'PS5',
+              playStatus: PlayStatus.playing,
+              createdAt: DateTime(2026, 12, 1, 10, 0),
+            ),
+          );
+          await seedRepo.saveGame(
+            Game.create(
+              id: 'at14-other',
+              title: '残る別ゲーム',
+              platform: 'Switch',
+              playStatus: PlayStatus.notStarted,
+              createdAt: DateTime(2026, 12, 1, 9, 0),
+            ),
+          );
+          await seedRepo.close();
+        });
+
+        final localRepo = LocalGameRepository(
+          factory: databaseFactoryFfi,
+          databasePath: dbPath,
+        );
+        addTearDown(() => tester.runAsync(() => localRepo.close()));
+        final wrappedRepo = _FaultInjectableGameRepository(localRepo);
+        final relatedGateway = _AcceptanceRelatedRecordGateway(
+          initialRecords: {
+            'at14-target': ['削除対象記録1', '削除対象記録2'],
+            'at14-other': ['別ゲーム記録A'],
+          },
+          sharedOperationLog: wrappedRepo.operationLog,
+        );
+        final controller = GameController(
+          repository: wrappedRepo,
+          relatedRecordGateway: relatedGateway,
+        );
+        await tester.runAsync(() => controller.loadGames());
+        await tester.pumpWidget(TsumigeRescueApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        // 1件目を詳細画面から削除確定
+        await tester.tap(find.text('削除確定テストゲーム'));
+        await tester.pumpAndSettle();
+
+        final deleteButton = find.byKey(const Key('game_detail_delete_button'));
+        await tester.ensureVisible(deleteButton);
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => tester.tap(deleteButton));
+        await tester.pumpAndSettle();
+
+        expect(find.text('「削除確定テストゲーム」を削除します。'), findsOneWidget);
+        expect(find.textContaining('関連記録（2件）'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
+        await tester.pump();
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          while (controller.isLoading) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        // 関連記録→ゲーム本体の順序で段階的削除され、他ゲームと他関連記録は保持される
+        expect(wrappedRepo.operationLog, [
+          'deleteRelatedRecords:at14-target',
+          'deleteGame:at14-target',
+        ]);
+        expect(find.text('ゲームを削除しました'), findsOneWidget);
+        expect(find.text('削除確定テストゲーム'), findsNothing);
+        expect(find.text('残る別ゲーム'), findsOneWidget);
+        expect(relatedGateway.recordsFor('at14-target'), isEmpty);
+        expect(relatedGateway.recordsFor('at14-other'), ['別ゲーム記録A']);
+
+        // 再起動相当後も削除済み・他ゲーム保持を維持
+        await tester.runAsync(() => localRepo.close());
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        final (repo2, controller2) = await launchAppSession(
+          tester,
+          relatedRecordGateway: relatedGateway,
+        );
+        addTearDown(() => tester.runAsync(() => repo2.close()));
+
+        expect(find.text('削除確定テストゲーム'), findsNothing);
+        expect(find.text('残る別ゲーム'), findsOneWidget);
+
+        // 最後の1件も削除すると登録0件の空状態が表示される
+        await tester.tap(find.text('残る別ゲーム'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('game_detail_delete_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => tester.tap(find.byKey(const Key('game_detail_delete_button'))),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
+        await tester.pump();
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          while (controller2.isLoading) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('empty_shelf_message')), findsOneWidget);
+        expect(find.text('ゲームが登録されていません'), findsOneWidget);
+      },
+    );
+
+    testWidgets('AT-15: 削除確認前の件数取得エラー・関連記録削除エラー・ゲーム削除エラー時にエラー通知し既存データを保護する', (
+      tester,
+    ) async {
+      final localRepo = LocalGameRepository(
+        factory: databaseFactoryFfi,
+        databasePath: dbPath,
+      );
+      addTearDown(() => tester.runAsync(() => localRepo.close()));
+
+      await tester.runAsync(() async {
+        await localRepo.saveGame(
+          Game.create(
+            id: 'at15-target',
+            title: 'エラー保護対象ゲーム',
+            platform: 'Steam',
+            playStatus: PlayStatus.playing,
+          ),
+        );
+        await localRepo.saveGame(
+          Game.create(
+            id: 'at15-other',
+            title: '影響を受けないゲーム',
+            platform: 'PS5',
+            playStatus: PlayStatus.completed,
+          ),
+        );
+      });
+
+      final flakyRepo = _FaultInjectableGameRepository(localRepo);
+      final relatedGateway = _AcceptanceRelatedRecordGateway(
+        initialRecords: {
+          'at15-target': ['重要記録1'],
+        },
+        sharedOperationLog: flakyRepo.operationLog,
+      );
+      final controller = GameController(
+        repository: flakyRepo,
+        relatedRecordGateway: relatedGateway,
+      );
+      await tester.runAsync(() => controller.loadGames());
+      await tester.pumpWidget(TsumigeRescueApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('エラー保護対象ゲーム'));
+      await tester.pumpAndSettle();
+
+      final deleteButton = find.byKey(const Key('game_detail_delete_button'));
+
+      // 1. 関連記録件数取得失敗時: 確認ダイアログを出さずエラー表示し両データ保持
+      relatedGateway.failOnCount = true;
+      await tester.ensureVisible(deleteButton);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('game_delete_confirm_dialog')), findsNothing);
+      expect(find.text('関連記録の確認に失敗しました'), findsOneWidget);
+      expect(
+        await tester.runAsync(() => localRepo.getGameById('at15-target')),
+        isNotNull,
+      );
+      expect(relatedGateway.recordsFor('at15-target'), ['重要記録1']);
+      relatedGateway.failOnCount = false;
+
+      // 2. 関連記録削除失敗時: ゲーム本体削除へ進まず詳細画面に留まり全データ保護
+      relatedGateway.failOnDelete = true;
+      await tester.runAsync(() => tester.tap(deleteButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        while (controller.isLoading) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('ゲーム詳細'), findsOneWidget);
+      expect(find.text('ゲームの削除に失敗しました'), findsOneWidget);
+      expect(flakyRepo.operationLog, ['deleteRelatedRecords:at15-target']);
+      expect(
+        await tester.runAsync(() => localRepo.getGameById('at15-target')),
+        isNotNull,
+      );
+      expect(
+        await tester.runAsync(() => localRepo.getGameById('at15-other')),
+        isNotNull,
+      );
+      expect(relatedGateway.recordsFor('at15-target'), ['重要記録1']);
+      relatedGateway.failOnDelete = false;
+
+      // 3. ゲーム本体削除失敗時: エラー表示し SQLite 上のゲーム本体と他ゲームを保護
+      flakyRepo.failOnDeleteGame = true;
+      await tester.runAsync(() => tester.tap(deleteButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        while (controller.isLoading) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('ゲーム詳細'), findsOneWidget);
+      expect(find.text('ゲームの削除に失敗しました'), findsOneWidget);
+      expect(
+        await tester.runAsync(() => localRepo.getGameById('at15-target')),
+        isNotNull,
+      );
+      expect(
+        await tester.runAsync(() => localRepo.getGameById('at15-other')),
+        isNotNull,
+      );
     });
   });
 }

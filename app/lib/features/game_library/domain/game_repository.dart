@@ -13,4 +13,7 @@ abstract class GameRepository {
 
   /// 既存ゲームを更新
   Future<void> updateGame(Game game);
+
+  /// 指定IDのゲームを削除
+  Future<void> deleteGame(String id);
 }

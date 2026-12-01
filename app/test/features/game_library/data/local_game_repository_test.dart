@@ -234,5 +234,50 @@ void main() {
         }
       },
     );
+
+    test(
+      'UT-14: deleteGame で指定IDのゲームを物理削除でき、再オープン後も削除済みで他ゲームが保持され、未存在IDは例外となる',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('repo_delete_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final path = '${tempDir.path}/games.db';
+
+        final target = Game.create(
+          id: 'del-target',
+          title: '削除対象ゲーム',
+          platform: 'PS5',
+          playStatus: PlayStatus.playing,
+        );
+        final other = Game.create(
+          id: 'del-other',
+          title: '保持される別ゲーム',
+          platform: 'Nintendo Switch',
+          playStatus: PlayStatus.paused,
+        );
+
+        final repo1 = open(path);
+        await repo1.saveGame(target);
+        await repo1.saveGame(other);
+
+        // 未存在IDの削除は StateError となり他レコードに影響しない
+        await expectLater(
+          repo1.deleteGame('non-existent-id'),
+          throwsA(isA<StateError>()),
+        );
+        expect((await repo1.getGames()).length, 2);
+
+        // 対象IDのみ物理削除される
+        await repo1.deleteGame('del-target');
+        await repo1.close();
+
+        // 再オープン後も削除済みであり他ゲームは保持されている
+        final repo2 = open(path);
+        final remaining = await repo2.getGames();
+        expect(remaining.length, 1);
+        expect(remaining.single.id, 'del-other');
+        expect(remaining.single.title, '保持される別ゲーム');
+        expect(await repo2.getGameById('del-target'), isNull);
+      },
+    );
   });
 }
