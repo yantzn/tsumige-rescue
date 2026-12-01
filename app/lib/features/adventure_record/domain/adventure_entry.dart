@@ -1,20 +1,24 @@
+import 'media_asset.dart';
+
 /// ゲームに紐付く冒険記録エンティティ（TBL-02: adventure_entries）
 class AdventureEntry {
-  const AdventureEntry({
+  AdventureEntry({
     required this.id,
     required this.gameId,
     required this.playedOn,
     this.comment,
     this.nextTimeMemo,
+    List<MediaAsset> mediaAssets = const [],
     required this.createdAt,
     required this.updatedAt,
-  });
+  }) : mediaAssets = List<MediaAsset>.unmodifiable(mediaAssets);
 
   final String id;
   final String gameId;
   final DateTime playedOn;
   final String? comment;
   final String? nextTimeMemo;
+  final List<MediaAsset> mediaAssets;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -25,6 +29,7 @@ class AdventureEntry {
     required DateTime playedOn,
     String? comment,
     String? nextTimeMemo,
+    List<MediaAsset> mediaAssets = const [],
     DateTime? now,
   }) {
     final trimmedId = id.trim();
@@ -45,8 +50,23 @@ class AdventureEntry {
       playedOn: normalizeDate(playedOn),
       comment: _normalizeOptionalMultiline(comment),
       nextTimeMemo: _normalizeOptionalMultiline(nextTimeMemo),
+      mediaAssets: mediaAssets,
       createdAt: timestamp,
       updatedAt: timestamp,
+    );
+  }
+
+  /// 画像参照一覧を差し替えたコピーを返す
+  AdventureEntry copyWith({List<MediaAsset>? mediaAssets}) {
+    return AdventureEntry(
+      id: id,
+      gameId: gameId,
+      playedOn: playedOn,
+      comment: comment,
+      nextTimeMemo: nextTimeMemo,
+      mediaAssets: mediaAssets ?? this.mediaAssets,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
     );
   }
 
@@ -109,13 +129,17 @@ class AdventureEntry {
     };
   }
 
-  factory AdventureEntry.fromMap(Map<String, dynamic> map) {
+  factory AdventureEntry.fromMap(
+    Map<String, dynamic> map, {
+    List<MediaAsset> mediaAssets = const [],
+  }) {
     return AdventureEntry(
       id: map['id'] as String,
       gameId: map['game_id'] as String,
       playedOn: parseIsoDate(map['played_on'] as String),
       comment: map['comment'] as String?,
       nextTimeMemo: map['next_time_memo'] as String?,
+      mediaAssets: mediaAssets,
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(map['updated_at'] as int),
     );
@@ -130,6 +154,7 @@ class AdventureEntry {
         other.playedOn == playedOn &&
         other.comment == comment &&
         other.nextTimeMemo == nextTimeMemo &&
+        _listEquals(other.mediaAssets, mediaAssets) &&
         other.createdAt == createdAt &&
         other.updatedAt == updatedAt;
   }
@@ -141,7 +166,16 @@ class AdventureEntry {
     playedOn,
     comment,
     nextTimeMemo,
+    Object.hashAll(mediaAssets),
     createdAt,
     updatedAt,
   );
+
+  static bool _listEquals(List<MediaAsset> a, List<MediaAsset> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }

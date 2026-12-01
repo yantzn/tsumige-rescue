@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/antique_book_theme.dart';
 import '../../adventure_record/domain/adventure_entry.dart';
+import '../../adventure_record/domain/media_asset.dart';
 import '../../adventure_record/presentation/adventure_entry_form_screen.dart';
 import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
@@ -619,7 +622,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
               for (final entry in entries)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: _AdventureEntryCard(entry: entry),
+                  child: _AdventureEntryCard(
+                    entry: entry,
+                    adventureCtrl: adventureCtrl,
+                  ),
                 ),
             ],
           ),
@@ -634,14 +640,16 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 }
 
 class _AdventureEntryCard extends StatelessWidget {
-  const _AdventureEntryCard({required this.entry});
+  const _AdventureEntryCard({required this.entry, required this.adventureCtrl});
 
   final AdventureEntry entry;
+  final AdventureRecordController adventureCtrl;
 
   @override
   Widget build(BuildContext context) {
     final hasComment = entry.comment != null;
     final hasNextMemo = entry.nextTimeMemo != null;
+    final hasMedia = entry.mediaAssets.isNotEmpty;
 
     return Container(
       key: Key('adventure_entry_card_${entry.id}'),
@@ -671,8 +679,38 @@ class _AdventureEntryCard extends StatelessWidget {
                   color: AntiqueBookColors.leatherPrimary,
                 ),
               ),
+              if (hasMedia) ...[
+                const Spacer(),
+                Text(
+                  '写真 ${entry.mediaAssets.length}枚',
+                  key: Key('adventure_entry_media_count_${entry.id}'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
+                ),
+              ],
             ],
           ),
+          if (hasMedia) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              key: Key('adventure_entry_media_gallery_${entry.id}'),
+              height: 112,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: entry.mediaAssets.length,
+                separatorBuilder: (context, index) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  return _SavedMediaThumbnail(
+                    asset: entry.mediaAssets[index],
+                    adventureCtrl: adventureCtrl,
+                  );
+                },
+              ),
+            ),
+          ],
           if (hasComment) ...[
             const SizedBox(height: 10),
             Text(
@@ -717,7 +755,7 @@ class _AdventureEntryCard extends StatelessWidget {
               ),
             ),
           ],
-          if (!hasComment && !hasNextMemo) ...[
+          if (!hasComment && !hasNextMemo && !hasMedia) ...[
             const SizedBox(height: 8),
             const Text(
               '日付のみの冒険記録',
@@ -729,6 +767,135 @@ class _AdventureEntryCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SavedMediaThumbnail extends StatefulWidget {
+  const _SavedMediaThumbnail({
+    required this.asset,
+    required this.adventureCtrl,
+  });
+
+  final MediaAsset asset;
+  final AdventureRecordController adventureCtrl;
+
+  @override
+  State<_SavedMediaThumbnail> createState() => _SavedMediaThumbnailState();
+}
+
+class _SavedMediaThumbnailState extends State<_SavedMediaThumbnail> {
+  late Future<String?> _resolvedPathFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolvedPathFuture = widget.adventureCtrl.resolveMediaFilePath(
+      widget.asset.originalPath,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _SavedMediaThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.asset.originalPath != widget.asset.originalPath ||
+        oldWidget.adventureCtrl != widget.adventureCtrl) {
+      _resolvedPathFuture = widget.adventureCtrl.resolveMediaFilePath(
+        widget.asset.originalPath,
+      );
+    }
+  }
+
+  Widget _buildMissingPlaceholder() {
+    return Container(
+      key: Key('adventure_entry_media_missing_${widget.asset.id}'),
+      width: 140,
+      height: 112,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.agedPaperSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1.2),
+      ),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.broken_image_outlined,
+            size: 24,
+            color: AntiqueBookColors.inkSecondary,
+          ),
+          SizedBox(height: 4),
+          Text(
+            '画像を読み込めませんでした',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: AntiqueBookColors.inkSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _resolvedPathFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: 140,
+            height: 112,
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.agedPaperSurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AntiqueBookColors.borderDefault,
+                width: 1.2,
+              ),
+            ),
+            child: const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AntiqueBookColors.leatherPrimary,
+                ),
+              ),
+            ),
+          );
+        }
+        final resolvedPath = snapshot.data;
+        if (resolvedPath == null) {
+          return _buildMissingPlaceholder();
+        }
+        return ClipRRect(
+          key: Key('adventure_entry_media_image_${widget.asset.id}'),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: 140,
+            height: 112,
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: AntiqueBookColors.borderDefault,
+                width: 1.2,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Image.file(
+              File(resolvedPath),
+              fit: BoxFit.cover,
+              cacheWidth: 600,
+              errorBuilder: (context, error, stackTrace) =>
+                  _buildMissingPlaceholder(),
+            ),
+          ),
+        );
+      },
     );
   }
 }
