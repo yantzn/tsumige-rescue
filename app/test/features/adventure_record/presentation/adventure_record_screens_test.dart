@@ -1,0 +1,347 @@
+import 'package:app/app/theme/antique_book_theme.dart';
+import 'package:app/features/adventure_record/domain/adventure_entry.dart';
+import 'package:app/features/adventure_record/domain/adventure_entry_repository.dart';
+import 'package:app/features/adventure_record/presentation/adventure_entry_form_screen.dart';
+import 'package:app/features/adventure_record/presentation/adventure_record_controller.dart';
+import 'package:app/features/game_library/domain/game.dart';
+import 'package:app/features/game_library/domain/game_repository.dart';
+import 'package:app/features/game_library/presentation/game_controller.dart';
+import 'package:app/features/game_library/presentation/game_detail_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _InMemoryGameRepository implements GameRepository {
+  final List<Game> _games = [];
+
+  @override
+  Future<List<Game>> getGames() async => List.of(_games);
+
+  @override
+  Future<Game?> getGameById(String id) async {
+    for (final g in _games) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveGame(Game game) async => _games.insert(0, game);
+
+  @override
+  Future<void> updateGame(Game game) async {
+    final idx = _games.indexWhere((g) => g.id == game.id);
+    if (idx == -1) throw StateError('not found');
+    _games[idx] = game;
+  }
+
+  @override
+  Future<void> deleteGame(String id) async =>
+      _games.removeWhere((g) => g.id == id);
+}
+
+class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
+  final List<AdventureEntry> _entries = [];
+  bool failOnLoad = false;
+  bool failOnSave = false;
+  bool failOnSaveMissingGame = false;
+
+  @override
+  Future<List<AdventureEntry>> getEntriesByGameId(String gameId) async {
+    if (failOnLoad) {
+      throw Exception('load error');
+    }
+    final filtered = _entries.where((e) => e.gameId == gameId).toList()
+      ..sort((a, b) {
+        final dateCmp = b.playedOn.compareTo(a.playedOn);
+        if (dateCmp != 0) return dateCmp;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+    return filtered;
+  }
+
+  @override
+  Future<void> saveEntry(AdventureEntry entry) async {
+    if (failOnSaveMissingGame) {
+      throw StateError('missing game');
+    }
+    if (failOnSave) {
+      throw Exception('save error');
+    }
+    _entries.add(entry);
+  }
+
+  @override
+  Future<int> countEntriesByGameId(String gameId) async =>
+      _entries.where((e) => e.gameId == gameId).length;
+
+  @override
+  Future<void> deleteEntriesByGameId(String gameId) async =>
+      _entries.removeWhere((e) => e.gameId == gameId);
+}
+
+void main() {
+  group('AdventureRecordController Tests (UT-M07)', () {
+    test('作成成功でキャッシュ更新、読み込み失敗で既存キャッシュ保持、保存失敗で既存保護', () async {
+      final repo = _InMemoryAdventureEntryRepository();
+      final ctrl = AdventureRecordController(repository: repo);
+
+      final created = await ctrl.createEntry(
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 12, 1),
+        comment: '初回の記録',
+      );
+      expect(created, isNotNull);
+      expect(ctrl.entriesForGame('game-1').length, 1);
+
+      repo.failOnLoad = true;
+      await ctrl.loadEntriesForGame('game-1');
+      expect(ctrl.loadErrorForGame('game-1'), '冒険記録の取得に失敗しました');
+      expect(ctrl.entriesForGame('game-1').length, 1);
+
+      repo.failOnLoad = false;
+      repo.failOnSave = true;
+      final failed = await ctrl.createEntry(
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 12, 2),
+        comment: '保存失敗テスト',
+      );
+      expect(failed, isNull);
+      expect(ctrl.saveErrorMessage, '冒険記録の保存に失敗しました');
+      expect(ctrl.entriesForGame('game-1').length, 1);
+
+      repo.failOnSave = false;
+      repo.failOnSaveMissingGame = true;
+      final missing = await ctrl.createEntry(
+        gameId: 'deleted-game',
+        playedOn: DateTime(2026, 12, 2),
+      );
+      expect(missing, isNull);
+      expect(ctrl.saveErrorMessage, '対象のゲームが見つからないため保存できませんでした');
+
+      // CR-TMGR-88-02 回帰: saveEntry成功後に再取得のみ失敗しても保存成功扱いとなり重複保存を誘発しない
+      repo.failOnSaveMissingGame = false;
+      repo.failOnLoad = true;
+      final savedDespiteReloadError = await ctrl.createEntry(
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 12, 3),
+        comment: '再取得失敗時フォールバック',
+      );
+      expect(savedDespiteReloadError, isNotNull);
+      expect(ctrl.saveErrorMessage, isNull);
+      expect(ctrl.loadErrorForGame('game-1'), '冒険記録の取得に失敗しました');
+      expect(ctrl.entriesForGame('game-1').length, 2);
+      expect(ctrl.entriesForGame('game-1').first.comment, '再取得失敗時フォールバック');
+    });
+  });
+
+  group('SC-06 / SC-05 Widget Tests (WT-M01〜WT-M05)', () {
+    testWidgets('WT-M01: SC-06 古書調UI・FR-M02写真案内・ボタン高さ48dp以上', (tester) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final repo = _InMemoryAdventureEntryRepository();
+      final ctrl = AdventureRecordController(repository: repo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: AdventureEntryFormScreen(
+            game: game,
+            controller: ctrl,
+            initialDate: DateTime(2026, 12, 1),
+          ),
+        ),
+      );
+
+      expect(find.text('冒険記録の登録'), findsOneWidget);
+      expect(find.text('SC-06'), findsOneWidget);
+      expect(find.text('遺跡のエコーズ'), findsOneWidget);
+      expect(find.text('2026/12/01'), findsOneWidget);
+      expect(
+        find.text('画像の選択・追加は次期対応（FR-M02）です。写真なしでも冒険記録を保存できます。'),
+        findsOneWidget,
+      );
+      expect(find.text('次回プレイメモ（任意・非公開）'), findsOneWidget);
+
+      final saveSize = tester.getSize(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      final cancelSize = tester.getSize(
+        find.byKey(const Key('adventure_cancel_button')),
+      );
+      expect(saveSize.height, greaterThanOrEqualTo(48));
+      expect(cancelSize.height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('WT-M02: 感想・次回メモあり保存および任意項目省略保存がSC-05に反映される', (tester) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final gameRepo = _InMemoryGameRepository();
+      await gameRepo.saveGame(game);
+      final gameCtrl = GameController(repository: gameRepo);
+      await gameCtrl.loadGames();
+
+      final entryRepo = _InMemoryAdventureEntryRepository();
+      final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            controller: gameCtrl,
+            adventureRecordController: entryCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 初期は0件空状態
+      expect(
+        find.byKey(const Key('adventure_entries_empty_state')),
+        findsOneWidget,
+      );
+      expect(find.text('0件'), findsOneWidget);
+
+      // 1件目: 感想・次回メモありで保存
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '石橋を渡った\n綺麗な景色だった',
+      );
+      await tester.enterText(
+        find.byKey(const Key('adventure_next_memo_field')),
+        '次は北の塔へ',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1件'), findsOneWidget);
+      expect(find.text('石橋を渡った\n綺麗な景色だった'), findsOneWidget);
+      expect(find.text('次は北の塔へ'), findsOneWidget);
+
+      // 2件目: 任意項目省略（日付のみ）で保存
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2件'), findsOneWidget);
+      expect(find.text('日付のみの冒険記録'), findsOneWidget);
+    });
+
+    testWidgets('WT-M03: キャンセル時は保存されずSC-05へ戻り既存件数が変わらない', (tester) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final gameRepo = _InMemoryGameRepository();
+      await gameRepo.saveGame(game);
+      final gameCtrl = GameController(repository: gameRepo);
+      await gameCtrl.loadGames();
+
+      final entryRepo = _InMemoryAdventureEntryRepository();
+      final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            controller: gameCtrl,
+            adventureRecordController: entryCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '保存しないメモ',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_cancel_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_cancel_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SC-05'), findsOneWidget);
+      expect(find.text('0件'), findsOneWidget);
+      expect(find.text('保存しないメモ'), findsNothing);
+    });
+
+    testWidgets('WT-M04: 保存失敗時はエラー通知を表示しSC-06に留まり入力内容を保持する', (tester) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final entryRepo = _InMemoryAdventureEntryRepository()..failOnSave = true;
+      final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: AdventureEntryFormScreen(game: game, controller: entryCtrl),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '消えてほしくない感想',
+      );
+      await tester.enterText(
+        find.byKey(const Key('adventure_next_memo_field')),
+        '消えてほしくない次回メモ',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SC-06'), findsOneWidget);
+      expect(find.text('冒険記録の保存に失敗しました'), findsOneWidget);
+      expect(find.text('消えてほしくない感想'), findsOneWidget);
+      expect(find.text('消えてほしくない次回メモ'), findsOneWidget);
+    });
+
+    testWidgets('WT-M05: SC-05 読み込み失敗時のエラー表示と再試行による復帰', (tester) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final entryRepo = _InMemoryAdventureEntryRepository()..failOnLoad = true;
+      final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            adventureRecordController: entryCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('adventure_entries_error_state')),
+        findsOneWidget,
+      );
+      expect(find.text('冒険記録の取得に失敗しました'), findsOneWidget);
+
+      // 再試行で正常復帰
+      entryRepo.failOnLoad = false;
+      await tester.tap(find.byKey(const Key('adventure_entries_retry_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('adventure_entries_empty_state')),
+        findsOneWidget,
+      );
+    });
+  });
+}

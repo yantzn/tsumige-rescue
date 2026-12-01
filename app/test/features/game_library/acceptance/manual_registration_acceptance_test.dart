@@ -1242,20 +1242,23 @@ void main() {
         final deleteButton = find.byKey(const Key('game_detail_delete_button'));
         await tester.ensureVisible(deleteButton);
         await tester.pumpAndSettle();
-        await tester.runAsync(() => tester.tap(deleteButton));
+        await tester.tap(deleteButton);
         await tester.pumpAndSettle();
 
         expect(find.text('「削除確定テストゲーム」を削除します。'), findsOneWidget);
         expect(find.textContaining('関連記録（2件）'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
-        await tester.pump();
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          while (controller.isLoading) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump();
+          if (!controller.isLoading &&
+              find.text('ゲームを削除しました').evaluate().isNotEmpty) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+        }
         await tester.pumpAndSettle();
 
         // 関連記録→ゲーム本体の順序で段階的削除され、他ゲームと他関連記録は保持される
@@ -1289,18 +1292,22 @@ void main() {
           find.byKey(const Key('game_detail_delete_button')),
         );
         await tester.pumpAndSettle();
-        await tester.runAsync(
-          () => tester.tap(find.byKey(const Key('game_detail_delete_button'))),
-        );
+        await tester.tap(find.byKey(const Key('game_detail_delete_button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
-        await tester.pump();
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          while (controller2.isLoading) {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump();
+          if (!controller2.isLoading &&
+              find
+                  .byKey(const Key('empty_shelf_message'))
+                  .evaluate()
+                  .isNotEmpty) {
+            break;
           }
-        });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+        }
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('empty_shelf_message')), findsOneWidget);
@@ -1374,16 +1381,19 @@ void main() {
 
       // 2. 関連記録削除失敗時: ゲーム本体削除へ進まず詳細画面に留まり全データ保護
       relatedGateway.failOnDelete = true;
-      await tester.runAsync(() => tester.tap(deleteButton));
+      await tester.tap(deleteButton);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
-      await tester.pump();
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        while (controller.isLoading) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump();
+        if (!controller.isLoading &&
+            find.text('ゲームの削除に失敗しました').evaluate().isNotEmpty) {
+          break;
         }
-      });
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
       await tester.pumpAndSettle();
 
       expect(find.text('ゲーム詳細'), findsOneWidget);
@@ -1402,16 +1412,19 @@ void main() {
 
       // 3. ゲーム本体削除失敗時: エラー表示し SQLite 上のゲーム本体と他ゲームを保護
       flakyRepo.failOnDeleteGame = true;
-      await tester.runAsync(() => tester.tap(deleteButton));
+      await tester.tap(deleteButton);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('game_delete_confirm_button')));
-      await tester.pump();
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        while (controller.isLoading) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump();
+        if (!controller.isLoading &&
+            find.text('ゲームの削除に失敗しました').evaluate().isNotEmpty) {
+          break;
         }
-      });
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
       await tester.pumpAndSettle();
 
       expect(find.text('ゲーム詳細'), findsOneWidget);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
 import 'game_controller.dart';
 import 'game_detail_screen.dart';
@@ -8,9 +9,14 @@ import 'play_status_badge.dart';
 
 /// SC-03: ゲーム棚画面
 class GameShelfScreen extends StatefulWidget {
-  const GameShelfScreen({super.key, required this.controller});
+  const GameShelfScreen({
+    super.key,
+    required this.controller,
+    this.adventureRecordController,
+  });
 
   final GameController controller;
+  final AdventureRecordController? adventureRecordController;
 
   @override
   State<GameShelfScreen> createState() => _GameShelfScreenState();
@@ -59,7 +65,10 @@ class _GameShelfScreenState extends State<GameShelfScreen> {
   void _openRegisterForm() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => GameFormScreen(controller: _controller),
+        builder: (context) => GameFormScreen(
+          controller: _controller,
+          adventureRecordController: widget.adventureRecordController,
+        ),
       ),
     );
   }
@@ -67,8 +76,11 @@ class _GameShelfScreenState extends State<GameShelfScreen> {
   void _openGameDetail(Game game) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) =>
-            GameDetailScreen(game: game, controller: _controller),
+        builder: (context) => GameDetailScreen(
+          game: game,
+          controller: _controller,
+          adventureRecordController: widget.adventureRecordController,
+        ),
       ),
     );
   }

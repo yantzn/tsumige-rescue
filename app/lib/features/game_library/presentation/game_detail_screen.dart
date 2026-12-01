@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_record/domain/adventure_entry.dart';
+import '../../adventure_record/presentation/adventure_entry_form_screen.dart';
+import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
 import 'game_controller.dart';
 import 'game_form_screen.dart';
@@ -7,10 +11,16 @@ import 'play_status_badge.dart';
 
 /// SC-05: ゲーム詳細画面
 class GameDetailScreen extends StatefulWidget {
-  const GameDetailScreen({super.key, required this.game, this.controller});
+  const GameDetailScreen({
+    super.key,
+    required this.game,
+    this.controller,
+    this.adventureRecordController,
+  });
 
   final Game game;
   final GameController? controller;
+  final AdventureRecordController? adventureRecordController;
 
   @override
   State<GameDetailScreen> createState() => _GameDetailScreenState();
@@ -19,6 +29,33 @@ class GameDetailScreen extends StatefulWidget {
 class _GameDetailScreenState extends State<GameDetailScreen> {
   bool _isDeleteFlowActive = false;
   bool _isExecutingDelete = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAdventureEntriesIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant GameDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.game.id != widget.game.id ||
+        oldWidget.adventureRecordController !=
+            widget.adventureRecordController) {
+      _loadAdventureEntriesIfNeeded();
+    }
+  }
+
+  void _loadAdventureEntriesIfNeeded() {
+    final adventureCtrl = widget.adventureRecordController;
+    if (adventureCtrl != null) {
+      Future<void>.microtask(() {
+        if (mounted) {
+          adventureCtrl.loadEntriesForGame(widget.game.id);
+        }
+      });
+    }
+  }
 
   Future<void> _handleDelete(Game currentGame) async {
     final ctrl = widget.controller;
@@ -129,6 +166,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     if (!mounted) return;
 
     if (deleted) {
+      widget.adventureRecordController?.clearEntriesForGame(currentGame.id);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('ゲームを削除しました')));
@@ -155,15 +193,25 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = widget.controller;
-    if (ctrl == null) {
+    final listenables = <Listenable>[
+      if (widget.controller != null) widget.controller!,
+      if (widget.adventureRecordController != null)
+        widget.adventureRecordController!,
+    ];
+
+    if (listenables.isEmpty) {
       return _buildScaffold(context, widget.game);
     }
 
+    final animation = listenables.length == 1
+        ? listenables.first
+        : Listenable.merge(listenables);
+
     return AnimatedBuilder(
-      animation: ctrl,
+      animation: animation,
       builder: (context, _) {
-        final currentGame = ctrl.findGameById(widget.game.id) ?? widget.game;
+        final currentGame =
+            widget.controller?.findGameById(widget.game.id) ?? widget.game;
         return _buildScaffold(context, currentGame);
       },
     );
@@ -171,6 +219,11 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   Widget _buildScaffold(BuildContext context, Game currentGame) {
     final theme = Theme.of(context);
+    final adventureCtrl = widget.adventureRecordController;
+    final entries = adventureCtrl?.entriesForGame(currentGame.id) ?? const [];
+    final isLoadingEntries =
+        adventureCtrl?.isLoadingGame(currentGame.id) ?? false;
+    final entriesError = adventureCtrl?.loadErrorForGame(currentGame.id);
 
     return Scaffold(
       appBar: AppBar(
@@ -308,8 +361,48 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                       label: '登録日時',
                       value: _formatDate(currentGame.createdAt),
                     ),
-                    if (widget.controller != null) ...[
+                    if (adventureCtrl != null) ...[
+                      const SizedBox(height: 10),
+                      _DetailRow(
+                        label: '冒険記録',
+                        value: '${entries.length}件',
+                        valueKey: const Key('game_detail_adventure_count'),
+                      ),
+                      const SizedBox(height: 10),
+                      _DetailRow(
+                        label: '最終記録日',
+                        value: entries.isEmpty
+                            ? '未記録'
+                            : entries.first.formattedPlayedOn,
+                        valueKey: const Key('game_detail_last_adventure_date'),
+                      ),
+                    ],
+                    if (adventureCtrl != null) ...[
                       const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          key: const Key('game_detail_add_adventure_button'),
+                          onPressed: _isDeleteFlowActive
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (context) =>
+                                          AdventureEntryFormScreen(
+                                            game: currentGame,
+                                            controller: adventureCtrl,
+                                          ),
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(Icons.edit_note_outlined, size: 20),
+                          label: const Text('冒険を記録する'),
+                        ),
+                      ),
+                    ],
+                    if (widget.controller != null) ...[
+                      SizedBox(height: adventureCtrl != null ? 12 : 24),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
@@ -321,6 +414,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                                     MaterialPageRoute(
                                       builder: (context) => GameFormScreen(
                                         controller: widget.controller!,
+                                        adventureRecordController:
+                                            adventureCtrl,
                                         initialGame: currentGame,
                                       ),
                                     ),
@@ -363,6 +458,17 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   ],
                 ),
               ),
+              if (adventureCtrl != null) ...[
+                const SizedBox(height: 20),
+                _buildAdventureRecordsSection(
+                  context: context,
+                  gameId: currentGame.id,
+                  entries: entries,
+                  isLoading: isLoadingEntries,
+                  errorMessage: entriesError,
+                  adventureCtrl: adventureCtrl,
+                ),
+              ],
             ],
           ),
         ),
@@ -370,9 +476,260 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     );
   }
 
+  Widget _buildAdventureRecordsSection({
+    required BuildContext context,
+    required String gameId,
+    required List<AdventureEntry> entries,
+    required bool isLoading,
+    required String? errorMessage,
+    required AdventureRecordController adventureCtrl,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'このゲームの冒険記録',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AntiqueBookColors.inkPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (errorMessage != null && entries.isNotEmpty) ...[
+          Container(
+            key: const Key('adventure_entries_error_banner'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.errorSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AntiqueBookColors.crimsonError,
+                width: 1.2,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    errorMessage,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AntiqueBookColors.crimsonError,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  key: const Key('adventure_entries_retry_button'),
+                  onPressed: () => adventureCtrl.loadEntriesForGame(gameId),
+                  child: const Text('再試行'),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (isLoading && entries.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: CircularProgressIndicator(
+                color: AntiqueBookColors.leatherPrimary,
+              ),
+            ),
+          )
+        else if (errorMessage != null && entries.isEmpty)
+          Container(
+            key: const Key('adventure_entries_error_state'),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.paperSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AntiqueBookColors.crimsonError,
+                width: 1.2,
+              ),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  errorMessage,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AntiqueBookColors.crimsonError,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  key: const Key('adventure_entries_retry_button'),
+                  onPressed: () => adventureCtrl.loadEntriesForGame(gameId),
+                  child: const Text('再試行'),
+                ),
+              ],
+            ),
+          )
+        else if (entries.isEmpty)
+          Container(
+            key: const Key('adventure_entries_empty_state'),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AntiqueBookColors.paperSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AntiqueBookColors.borderDefault,
+                width: 1.2,
+              ),
+            ),
+            child: const Column(
+              children: [
+                Icon(
+                  Icons.auto_stories_outlined,
+                  size: 32,
+                  color: AntiqueBookColors.antiqueGold,
+                ),
+                SizedBox(height: 10),
+                Text(
+                  'まだ冒険記録がありません',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AntiqueBookColors.inkPrimary,
+                  ),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  '上の「冒険を記録する」ボタンから、このゲームの最初の思い出を残しましょう。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Column(
+            key: const Key('adventure_entries_list'),
+            children: [
+              for (final entry in entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _AdventureEntryCard(entry: entry),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
   static String _formatDate(DateTime dt) {
     return '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')} '
         '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _AdventureEntryCard extends StatelessWidget {
+  const _AdventureEntryCard({required this.entry});
+
+  final AdventureEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasComment = entry.comment != null;
+    final hasNextMemo = entry.nextTimeMemo != null;
+
+    return Container(
+      key: Key('adventure_entry_card_${entry.id}'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.paperSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_today_outlined,
+                size: 15,
+                color: AntiqueBookColors.antiqueGold,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                entry.formattedPlayedOn,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AntiqueBookColors.leatherPrimary,
+                ),
+              ),
+            ],
+          ),
+          if (hasComment) ...[
+            const SizedBox(height: 10),
+            Text(
+              entry.comment!,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.6,
+                color: AntiqueBookColors.inkPrimary,
+              ),
+            ),
+          ],
+          if (hasNextMemo) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AntiqueBookColors.agedPaperSurface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '次回プレイメモ（非公開）',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AntiqueBookColors.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    entry.nextTimeMemo!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: AntiqueBookColors.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (!hasComment && !hasNextMemo) ...[
+            const SizedBox(height: 8),
+            const Text(
+              '日付のみの冒険記録',
+              style: TextStyle(
+                fontSize: 13,
+                color: AntiqueBookColors.inkSecondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
