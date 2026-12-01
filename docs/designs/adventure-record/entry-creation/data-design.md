@@ -1,8 +1,9 @@
-# データ設計書: ゲーム別冒険記録の作成・画像追加機能
+# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91） / 機能要件: FR-M01・FR-M02
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92） / 機能要件: FR-M01・FR-M02・FR-M03
 <!-- trace: FR-M01: data-design -->
 <!-- trace: FR-M02: data-design -->
+<!-- trace: FR-M03: data-design -->
 
 ## 1. 永続化方針
 
@@ -111,10 +112,13 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
   - 登録時: トランザクション内で `SELECT id FROM games WHERE id = ?` を実行し、対象ゲームが存在する場合のみ `adventure_entries` と紐付く `media_assets` を INSERT する。
   - 取得時: 対象 `game_id` の `adventure_entries` を取得し、その `entry_id` 群に紐付く `media_assets` のみを `ORDER BY sort_order ASC, id ASC` で取得・結合する。別ゲームの記録・画像は一切混入しない。
 <!-- trace: AC-TMGR-46-1: data-design -->
-- **同一ゲーム・同日複数件・画像0〜複数枚と任意項目省略**:
+- **同一ゲーム・同日複数件・画像0〜複数枚と任意項目省略・改行保持**:
   - `(game_id, played_on)` に一意制約は設けず、同一ゲーム・同日の複数記録を許容する。
   - 画像0枚（`media_assets` 0件）でも、画像複数枚でも保存・表示可能とする。`sort_order` で選択順を保持する。
+  - `comment` カラムは `TEXT NULL` とし、感想未入力または空白・改行のみの入力は `NULL` として保存する。本文がある場合は `\r\n` / `\r` を `\n` に統一した UTF-8 文字列をそのまま保存し、再読込時に内容と改行（連続空行・インデント含む）を完全一致で復元する。スキーマバージョン（v3）の変更は不要であり、既存レコードと添付画像（`media_assets`・管理コピー）を完全に保持する。
 <!-- trace: AC-TMGR-46-2: data-design -->
+<!-- trace: AC-TMGR-47-1: data-design -->
+<!-- trace: AC-TMGR-47-2: data-design -->
 - **DBとファイルの部分失敗補償・元画像と既存データ保護**:
   - 画像付き記録の保存手順:
     1. 選択された全画像候補に対して存在・容量・マジックバイトを検証し、管理コピーを `media/original/{mediaId}.{ext}` へ書き込む（一時リスト `createdRelativePaths` に記録）。
@@ -127,6 +131,7 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
     - 読み込み時に管理コピーファイルが欠損していても例外でクラッシュさせず、UI 側で代替表示を行う。
 <!-- trace: AC-TMGR-46-3: data-design -->
 <!-- trace: AC-TMGR-45-3: data-design -->
+<!-- trace: AC-TMGR-47-3: data-design -->
 
 ## 6. 変更履歴
 
@@ -134,3 +139,4 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
 | ---------- | -------- | ---- |
 | 2026-12-01 | TMGR-88  | 初版作成（TBL-02 `adventure_entries` 定義、DB v1→v2 移行、整合性・段階的削除連携） |
 | 2026-12-01 | TMGR-94  | TBL-03 `media_assets` 定義、DB v2→v3 移行、FILE-02 管理コピー・マジックバイト/容量/パス検証・部分失敗補償・段階的削除連携を追加 |
+| 2026-12-01 | TMGR-93  | FR-M03 / TMGR-47 対応（`comment` カラムの NULL 許容・改行コード統一正規化・スキーマ非破壊維持を明記） |

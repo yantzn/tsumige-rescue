@@ -647,8 +647,10 @@ class _AdventureEntryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasComment = entry.comment != null;
-    final hasNextMemo = entry.nextTimeMemo != null;
+    final hasComment =
+        entry.comment != null && entry.comment!.trim().isNotEmpty;
+    final hasNextMemo =
+        entry.nextTimeMemo != null && entry.nextTimeMemo!.trim().isNotEmpty;
     final hasMedia = entry.mediaAssets.isNotEmpty;
 
     return Container(
@@ -715,6 +717,7 @@ class _AdventureEntryCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               entry.comment!,
+              key: Key('adventure_entry_comment_${entry.id}'),
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.6,

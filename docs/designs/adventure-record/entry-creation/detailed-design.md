@@ -1,8 +1,9 @@
-# 詳細設計書: ゲーム別冒険記録の作成・画像追加機能
+# 詳細設計書: ゲーム別冒険記録の作成・画像追加・感想入力機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91） / 機能要件: FR-M01・FR-M02
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92） / 機能要件: FR-M01・FR-M02・FR-M03
 <!-- trace: FR-M01: detailed-design -->
 <!-- trace: FR-M02: detailed-design -->
+<!-- trace: FR-M03: detailed-design -->
 
 ## 1. 責務と依存関係
 
@@ -94,10 +95,14 @@ class AdventureEntry {
 - `MediaAsset.maxFileSizeBytes = 20 * 1024 * 1024`（20MB）。
 - `AdventureEntry.create(...)`:
   - 既存の `id` / `gameId` / `playedOn` / `comment` / `nextTimeMemo` 検証・正規化を維持し、`mediaAssets` は不変リストとして保持する。
+  - `_normalizeOptionalMultiline(String? value)` は `null` または空白・改行・全角スペースのみ（`value.trim().isEmpty`）の場合は `null` を返す。本文がある場合は、貼り付け等で混入し得る `\r\n` および `\r` を `\n` へ統一し、内容・連続空行・インデント・記号・絵文字を改変せず保持する。
+  - 既存レコード読込（`AdventureEntry.fromMap`）では保存済み文字列をそのまま復元し、既存データを改変しない。
 <!-- trace: AC-TMGR-46-1: detailed-design -->
 <!-- trace: AC-TMGR-46-2: detailed-design -->
 <!-- trace: AC-TMGR-45-1: detailed-design -->
 <!-- trace: AC-TMGR-45-2: detailed-design -->
+<!-- trace: AC-TMGR-47-1: detailed-design -->
+<!-- trace: AC-TMGR-47-2: detailed-design -->
 
 ## 3. 画面状態遷移とイベント処理
 
@@ -121,21 +126,24 @@ class AdventureEntry {
 5. 「キャンセル」または戻るタップ:
    - 書き込みを行わず SC-05 へ戻る。
 
-### 3.2 SC-05（ゲーム詳細画面）の保存済み画像表示
+### 3.2 SC-05（ゲーム詳細画面）の保存済み画像・感想表示
 
 1. `_AdventureEntryCard` は `entry.mediaAssets` が1件以上ある場合、`sortOrder` 順で画像サムネイル帯を表示する。
 2. 各画像は `adventureRecordController.resolveMediaFilePath(asset.originalPath)` 経由で解決されたファイルパスから表示し、`cacheWidth` を指定してメモリ使用量を抑える。
 3. ファイルが存在しない場合、パス解決に失敗した場合、または `Image.file` の `errorBuilder` が呼ばれた場合は、クラッシュさせず「画像を読み込めませんでした」の古書調代替枠を表示する。
+4. 感想・出来事（`entry.comment`）および次回プレイメモ（`entry.nextTimeMemo`）は `!= null && trim().isNotEmpty` のときのみ表示し、`maxLines` や `overflow` による省略を行わず複数行・改行をそのまま表示する（感想表示ウィジェットには `Key('adventure_entry_comment_${entry.id}')` を付与）。
+5. SC-06 の感想・出来事入力欄（`Key('adventure_comment_field')`）は `keyboardType: TextInputType.multiline`、`textInputAction: TextInputAction.newline`、任意保存案内（`helperText`）を備え、空欄のままでもエラーにせず保存できる。
 
 ## 4. 異常時の処理とデータ保全
 
 - **選択取消**: 状態変化なし。既存の選択済み画像、入力テキスト、端末の元画像、既存記録をすべて保持する。
 - **アクセス拒否**: 封蝋エラー通知を表示。アプリをクラッシュさせず、写真なしでの保存や既存データ閲覧を継続できる。
 - **読み込み失敗（存在しない・空ファイル・非対応形式・20MB超過・IOエラー）**: 対象画像を拒否しエラー通知を表示。元画像・他の有効な選択画像・既存記録を保持する。
-- **保存途中の部分失敗（コピー失敗・DB失敗）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。端末の元画像・既存 DB レコード・既存の管理コピー画像には一切影響を与えない。
+- **保存途中の部分失敗（コピー失敗・DB失敗）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。端末の元画像・既存 DB レコード・既存の管理コピー画像には一切影響を与えず、SC-06 に留まって入力中の複数行感想・次回メモ・選択画像を保持する。
 - **保存後のファイル欠損**: 欠損を安全にハンドリングして代替表示を行い、同一記録の日付・感想・次回メモや他の記録の表示を維持する。
 <!-- trace: AC-TMGR-46-3: detailed-design -->
 <!-- trace: AC-TMGR-45-3: detailed-design -->
+<!-- trace: AC-TMGR-47-3: detailed-design -->
 
 ## 5. 変更履歴
 
@@ -143,3 +151,4 @@ class AdventureEntry {
 | ---------- | -------- | ---- |
 | 2026-12-01 | TMGR-88  | 初版作成（AppDatabase 抽出、AdventureEntry ドメイン/リポジトリ/コントローラ、SC-06 フォーム・SC-05 連携） |
 | 2026-12-01 | TMGR-94  | MediaAsset・AdventureImagePicker・MediaStorageService・LocalMediaStorageService・補償ロールバック・SC-06画像UI・SC-05画像表示と欠損代替を追加 |
+| 2026-12-01 | TMGR-93  | FR-M03 / TMGR-47 対応（改行コード統一正規化、SC-06 `TextInputAction.newline`・任意案内、SC-05 空白のみ防御と感想表示キー付与）を追加 |

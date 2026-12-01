@@ -350,5 +350,91 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('WT-M11: FR-M03 感想・出来事欄の改行アクション・任意案内・複数行改行保持表示・空欄/空白のみ保存', (
+      tester,
+    ) async {
+      final game = Game.create(id: 'game-1', title: '遺跡のエコーズ');
+      final gameRepo = _InMemoryGameRepository();
+      await gameRepo.saveGame(game);
+      final gameCtrl = GameController(repository: gameRepo);
+      await gameCtrl.loadGames();
+
+      final entryRepo = _InMemoryAdventureEntryRepository();
+      final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            controller: gameCtrl,
+            adventureRecordController: entryCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // SC-06 を開いて感想・出来事入力欄の仕様を確認
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('感想・出来事（任意）'), findsOneWidget);
+      expect(find.text('空欄のままでも保存できます。改行もそのまま残ります。'), findsOneWidget);
+
+      final commentField = tester.widget<TextField>(
+        find.byKey(const Key('adventure_comment_field')),
+      );
+      expect(commentField.keyboardType, TextInputType.multiline);
+      expect(commentField.textInputAction, TextInputAction.newline);
+
+      // 1件目: 連続空行を含む複数行の感想を保存
+      const multilineText = '1行目：森の遺跡へ入った\n\n2段落目：古い石碑を読んだ\n  ・鍵を入手';
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        multilineText,
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_save_button')));
+      await tester.pumpAndSettle();
+
+      final firstEntry = entryCtrl.entriesForGame(game.id).first;
+      final commentTextWidget = tester.widget<Text>(
+        find.byKey(Key('adventure_entry_comment_${firstEntry.id}')),
+      );
+      expect(commentTextWidget.data, multilineText);
+      expect(commentTextWidget.maxLines, isNull);
+      expect(commentTextWidget.overflow, isNull);
+
+      // 2件目: 空白・改行のみの入力でもエラーにならず空欄保存され、空の感想ブロックは出ない
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '   \n　\n ',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('adventure_save_button')),
+      );
+      await tester.tap(find.byKey(const Key('adventure_save_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2件'), findsOneWidget);
+      final blankEntry = entryCtrl
+          .entriesForGame(game.id)
+          .firstWhere((e) => e.id != firstEntry.id);
+      expect(blankEntry.comment, isNull);
+      expect(
+        find.byKey(Key('adventure_entry_comment_${blankEntry.id}')),
+        findsNothing,
+      );
+      expect(find.text('日付のみの冒険記録'), findsOneWidget);
+    });
   });
 }
