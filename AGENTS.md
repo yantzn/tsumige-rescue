@@ -27,3 +27,4 @@ TMGRキーをブランチ・コミット・PRと設計書本文に記載する�
 ## 検証
 製品・基盤の全テストの新規設計・見直しでは、Fintanの[テスト観点カタログ 第1.6版](https://fintan.jp/page/1456/)を共通の観点ベースとし、test-design Skillに従う。
 Flutterがある場合は dart format --output=none --set-exit-if-changed .、flutter analyze --fatal-infos、flutter test、Androidビルドを実行。未実行の検証を成功と報告しない。
+Flutterの画面・操作を変更した場合、Androidエミュレータまたは実機でアプリを起動し、変更に関係する主要な受入シナリオを操作して証跡を残す。未実施の場合は理由を記録し、受入完了にしない。
