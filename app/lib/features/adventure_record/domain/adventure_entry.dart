@@ -109,12 +109,12 @@ class AdventureEntry {
     return parsed;
   }
 
-  /// 空白のみなら null、本文があれば改行・内容を保持して返す
+  /// 空白・改行のみなら null、本文があれば改行コードを \n に統一し内容と改行を保持して返す
   static String? _normalizeOptionalMultiline(String? value) {
     if (value == null || value.trim().isEmpty) {
       return null;
     }
-    return value;
+    return value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   }
 
   Map<String, dynamic> toMap() {

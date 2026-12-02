@@ -8,7 +8,7 @@ import '../domain/adventure_entry.dart';
 import '../domain/adventure_image_picker.dart';
 import 'adventure_record_controller.dart';
 
-/// SC-06: 冒険記録の登録画面（FR-M01・FR-M02）
+/// SC-06: 冒険記録の登録画面（FR-M01・FR-M02・FR-M03）
 class AdventureEntryFormScreen extends StatefulWidget {
   const AdventureEntryFormScreen({
     super.key,
@@ -532,7 +532,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                       _buildPhotoSection(),
                       const SizedBox(height: 20),
                       const Text(
-                        '記録・感想（任意）',
+                        '感想・出来事（任意）',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -547,8 +547,11 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                         minLines: 4,
                         maxLines: 8,
                         keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
                         decoration: const InputDecoration(
                           hintText: 'あの景色のこと、覚えているうちに…',
+                          helperText: '空欄のままでも保存できます。改行もそのまま残ります。',
+                          helperMaxLines: 2,
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -568,6 +571,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                         minLines: 3,
                         maxLines: 6,
                         keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
                         decoration: const InputDecoration(
                           hintText: '次に向かう場所や試したいことなど…',
                         ),

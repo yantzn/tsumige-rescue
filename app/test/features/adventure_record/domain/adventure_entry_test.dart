@@ -74,5 +74,54 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('UT-M15: FR-M03 感想・出来事の改行コード統一、連続空行・インデント・絵文字保持、空白のみ正規化', () {
+      // CRLF / CR 混在・連続空行・インデント・絵文字・長文の保持
+      const rawComment = '1行目: ボス戦に勝利！🎉\r\n\r\n  - 宝箱を2つ発見\r4行目: 次は北の塔へ';
+      const expectedComment = '1行目: ボス戦に勝利！🎉\n\n  - 宝箱を2つ発見\n4行目: 次は北の塔へ';
+      final longParagraph = List.filled(40, '冒険の記憶を詳しく残すテスト文章。').join('\n');
+
+      final multilineEntry = AdventureEntry.create(
+        id: 'entry-m15-1',
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 12, 1),
+        comment: rawComment,
+        nextTimeMemo: '準備A\r\n準備B\r準備C',
+      );
+      expect(multilineEntry.comment, expectedComment);
+      expect(multilineEntry.nextTimeMemo, '準備A\n準備B\n準備C');
+
+      final longEntry = AdventureEntry.create(
+        id: 'entry-m15-2',
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 12, 1),
+        comment: longParagraph,
+      );
+      expect(longEntry.comment, longParagraph);
+
+      // 空文字・半角スペース・全角スペース・タブ・改行のみは null へ正規化
+      for (final blank in ['', '   ', '　　', '\t\r\n\n  ']) {
+        final blankEntry = AdventureEntry.create(
+          id: 'entry-m15-blank',
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 12, 1),
+          comment: blank,
+        );
+        expect(blankEntry.comment, isNull);
+      }
+
+      // 既存レコード復元（fromMap）は保存済み文字列を改変しない
+      final legacyMap = {
+        'id': 'entry-legacy',
+        'game_id': 'game-1',
+        'played_on': '2026-11-30',
+        'comment': '既存1行目\r\n既存2行目',
+        'next_time_memo': null,
+        'created_at': 1796100000000,
+        'updated_at': 1796100000000,
+      };
+      final restoredLegacy = AdventureEntry.fromMap(legacyMap);
+      expect(restoredLegacy.comment, '既存1行目\r\n既存2行目');
+    });
   });
 }
