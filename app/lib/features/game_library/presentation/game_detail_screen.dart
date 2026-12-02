@@ -60,6 +60,62 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     }
   }
 
+  Future<void> _handleEditEntryDate(
+    Game currentGame,
+    AdventureEntry entry,
+  ) async {
+    final adventureCtrl = widget.adventureRecordController;
+    if (_isDeleteFlowActive ||
+        adventureCtrl == null ||
+        adventureCtrl.isSaving) {
+      return;
+    }
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: entry.playedOn,
+      firstDate: DateTime(2000, 1, 1),
+      lastDate: DateTime(2100, 12, 31),
+      helpText: '冒険した日を変更',
+      cancelText: 'キャンセル',
+      confirmText: '決定',
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+
+    final normalizedPicked = AdventureEntry.normalizeDate(picked);
+    if (normalizedPicked == entry.playedOn) {
+      return;
+    }
+
+    final updated = await adventureCtrl.updateEntryDate(
+      gameId: currentGame.id,
+      entryId: entry.id,
+      playedOn: normalizedPicked,
+    );
+    if (!mounted) return;
+
+    if (updated != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('冒険日を更新しました')));
+    } else {
+      final error = adventureCtrl.saveErrorMessage ?? '冒険日の更新に失敗しました';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error,
+              style: const TextStyle(color: AntiqueBookColors.onLeather),
+            ),
+            backgroundColor: AntiqueBookColors.crimsonError,
+          ),
+        );
+    }
+  }
+
   Future<void> _handleDelete(Game currentGame) async {
     final ctrl = widget.controller;
     if (_isDeleteFlowActive || ctrl == null) {
@@ -465,7 +521,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                 const SizedBox(height: 20),
                 _buildAdventureRecordsSection(
                   context: context,
-                  gameId: currentGame.id,
+                  currentGame: currentGame,
                   entries: entries,
                   isLoading: isLoadingEntries,
                   errorMessage: entriesError,
@@ -481,12 +537,14 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   Widget _buildAdventureRecordsSection({
     required BuildContext context,
-    required String gameId,
+    required Game currentGame,
     required List<AdventureEntry> entries,
     required bool isLoading,
     required String? errorMessage,
     required AdventureRecordController adventureCtrl,
   }) {
+    final gameId = currentGame.id;
+    final isDateEditDisabled = _isDeleteFlowActive || adventureCtrl.isSaving;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -625,6 +683,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   child: _AdventureEntryCard(
                     entry: entry,
                     adventureCtrl: adventureCtrl,
+                    isDateEditDisabled: isDateEditDisabled,
+                    onEditDate: () => _handleEditEntryDate(currentGame, entry),
                   ),
                 ),
             ],
@@ -640,10 +700,17 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 }
 
 class _AdventureEntryCard extends StatelessWidget {
-  const _AdventureEntryCard({required this.entry, required this.adventureCtrl});
+  const _AdventureEntryCard({
+    required this.entry,
+    required this.adventureCtrl,
+    required this.isDateEditDisabled,
+    required this.onEditDate,
+  });
 
   final AdventureEntry entry;
   final AdventureRecordController adventureCtrl;
+  final bool isDateEditDisabled;
+  final VoidCallback onEditDate;
 
   @override
   Widget build(BuildContext context) {
@@ -666,33 +733,61 @@ class _AdventureEntryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.calendar_today_outlined,
-                size: 15,
-                color: AntiqueBookColors.antiqueGold,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                entry.formattedPlayedOn,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AntiqueBookColors.leatherPrimary,
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 15,
+                          color: AntiqueBookColors.antiqueGold,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          entry.formattedPlayedOn,
+                          key: Key('adventure_entry_date_${entry.id}'),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AntiqueBookColors.leatherPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (hasMedia)
+                      Text(
+                        '写真 ${entry.mediaAssets.length}枚',
+                        key: Key('adventure_entry_media_count_${entry.id}'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AntiqueBookColors.inkSecondary,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (hasMedia) ...[
-                const Spacer(),
-                Text(
-                  '写真 ${entry.mediaAssets.length}枚',
-                  key: Key('adventure_entry_media_count_${entry.id}'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AntiqueBookColors.inkSecondary,
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: Key('adventure_entry_edit_date_${entry.id}'),
+                onPressed: isDateEditDisabled ? null : onEditDate,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
                   ),
                 ),
-              ],
+                icon: const Icon(Icons.edit_calendar_outlined, size: 16),
+                label: const Text('日付を変更', style: TextStyle(fontSize: 12)),
+              ),
             ],
           ),
           if (hasMedia) ...[

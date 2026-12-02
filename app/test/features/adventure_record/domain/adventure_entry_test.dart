@@ -123,5 +123,55 @@ void main() {
       final restoredLegacy = AdventureEntry.fromMap(legacyMap);
       expect(restoredLegacy.comment, '既存1行目\r\n既存2行目');
     });
+
+    test('UT-M16: FR-M04 日付書式・実在日（うるう年）検証と updatePlayedOn の他項目不変・ミリ秒丸め', () {
+      // 有効書式・実在日（うるう年含む）
+      expect(AdventureEntry.parseIsoDate('2024-02-29'), DateTime(2024, 2, 29));
+      expect(AdventureEntry.parseIsoDate('2026-12-31'), DateTime(2026, 12, 31));
+      // 無効書式・非実在日
+      expect(
+        () => AdventureEntry.parseIsoDate('2025-02-29'),
+        throwsFormatException,
+      );
+      expect(
+        () => AdventureEntry.parseIsoDate('2026-04-31'),
+        throwsFormatException,
+      );
+      expect(
+        () => AdventureEntry.parseIsoDate('2026-1-5'),
+        throwsFormatException,
+      );
+
+      final createdAt = DateTime.fromMillisecondsSinceEpoch(1796100000000);
+      final original = AdventureEntry.create(
+        id: 'entry-m16',
+        gameId: 'game-1',
+        playedOn: DateTime(2026, 11, 20),
+        comment: '感想1行目\n感想2行目',
+        nextTimeMemo: '次回メモ',
+        now: createdAt,
+      );
+
+      // マイクロ秒を含む時刻を渡してもミリ秒精度へ切り捨てられ、toMap/fromMap と完全一致する
+      final updateNow = DateTime.fromMicrosecondsSinceEpoch(1796200000123456);
+      final updated = original.updatePlayedOn(
+        DateTime(2026, 12, 2, 23, 59, 59),
+        now: updateNow,
+      );
+
+      expect(updated.id, original.id);
+      expect(updated.gameId, original.gameId);
+      expect(updated.playedOn, DateTime(2026, 12, 2));
+      expect(updated.formattedPlayedOn, '2026/12/02');
+      expect(updated.comment, original.comment);
+      expect(updated.nextTimeMemo, original.nextTimeMemo);
+      expect(updated.mediaAssets, original.mediaAssets);
+      expect(updated.createdAt, original.createdAt);
+      expect(
+        updated.updatedAt,
+        DateTime.fromMillisecondsSinceEpoch(updateNow.millisecondsSinceEpoch),
+      );
+      expect(AdventureEntry.fromMap(updated.toMap()), updated);
+    });
   });
 }

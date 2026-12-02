@@ -127,6 +127,19 @@ class _FakeAdventureRepository implements AdventureEntryRepository {
 
   @override
   Future<void> saveEntry(AdventureEntry entry) async => _entries.add(entry);
+
+  @override
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  }) async {
+    final idx = _entries.indexWhere((e) => e.id == entryId);
+    if (idx < 0) {
+      throw StateError('missing entry');
+    }
+    _entries[idx] = _entries[idx].updatePlayedOn(playedOn, now: updatedAt);
+  }
 }
 
 class _StubImagePicker implements AdventureImagePicker {

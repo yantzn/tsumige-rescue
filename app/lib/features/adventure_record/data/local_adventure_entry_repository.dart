@@ -93,6 +93,32 @@ class LocalAdventureEntryRepository
   }
 
   @override
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  }) async {
+    final trimmedId = entryId.trim();
+    if (trimmedId.isEmpty) {
+      throw ArgumentError('冒険記録IDは必須です');
+    }
+    final db = await _db;
+    final isoDate = AdventureEntry.formatIsoDate(playedOn);
+    final updatedAtMs = updatedAt.millisecondsSinceEpoch;
+    await db.transaction((transaction) async {
+      final updatedCount = await transaction.update(
+        'adventure_entries',
+        {'played_on': isoDate, 'updated_at': updatedAtMs},
+        where: 'id = ?',
+        whereArgs: [trimmedId],
+      );
+      if (updatedCount == 0) {
+        throw StateError('対象の冒険記録が見つかりません: $trimmedId');
+      }
+    });
+  }
+
+  @override
   Future<int> countEntriesByGameId(String gameId) async {
     final db = await _db;
     final rows = await db.rawQuery(

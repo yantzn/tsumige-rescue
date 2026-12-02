@@ -11,196 +11,194 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   sqfliteFfiInit();
 
-  group(
-    'LocalAdventureEntryRepository SQLite Tests (UT-M03〜UT-M06, UT-M08)',
-    () {
-      late Directory tempDir;
-      late String dbPath;
-      late AppDatabase appDatabase;
-      late LocalGameRepository gameRepo;
-      late LocalAdventureEntryRepository entryRepo;
+  group('LocalAdventureEntryRepository SQLite Tests (UT-M03〜UT-M06, UT-M08)', () {
+    late Directory tempDir;
+    late String dbPath;
+    late AppDatabase appDatabase;
+    late LocalGameRepository gameRepo;
+    late LocalAdventureEntryRepository entryRepo;
 
-      setUp(() async {
-        tempDir = await Directory.systemTemp.createTemp('tmgr88_repo_test_');
-        dbPath = '${tempDir.path}/games.db';
-        appDatabase = AppDatabase(
-          factory: databaseFactoryFfi,
-          databasePath: dbPath,
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('tmgr88_repo_test_');
+      dbPath = '${tempDir.path}/games.db';
+      appDatabase = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: dbPath,
+      );
+      gameRepo = LocalGameRepository(database: appDatabase);
+      entryRepo = LocalAdventureEntryRepository(database: appDatabase);
+    });
+
+    tearDown(() async {
+      await appDatabase.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('UT-M03: ゲーム別保存・別ゲーム非混入・再オープン後の永続化復元', () async {
+      final gameA = Game.create(id: 'game-a', title: '遺跡のエコーズ');
+      final gameB = Game.create(id: 'game-b', title: '星屑のクロニクル');
+      await gameRepo.saveGame(gameA);
+      await gameRepo.saveGame(gameB);
+
+      final entryFull = AdventureEntry.create(
+        id: 'entry-a1',
+        gameId: gameA.id,
+        playedOn: DateTime(2026, 12, 1),
+        comment: '石橋を発見\n景色が最高だった',
+        nextTimeMemo: '次は東の遺跡を探索',
+        now: DateTime.fromMillisecondsSinceEpoch(1796100001000),
+      );
+      final entryMinimal = AdventureEntry.create(
+        id: 'entry-a2',
+        gameId: gameA.id,
+        playedOn: DateTime(2026, 11, 30),
+        now: DateTime.fromMillisecondsSinceEpoch(1796100002000),
+      );
+      await entryRepo.saveEntry(entryFull);
+      await entryRepo.saveEntry(entryMinimal);
+
+      final entriesA = await entryRepo.getEntriesByGameId(gameA.id);
+      final entriesB = await entryRepo.getEntriesByGameId(gameB.id);
+      expect(entriesA.length, 2);
+      expect(entriesA.every((e) => e.gameId == gameA.id), isTrue);
+      expect(entriesB, isEmpty);
+
+      // DB再オープン後も復元されること
+      await appDatabase.close();
+      final reopenedDb = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: dbPath,
+      );
+      final reopenedEntryRepo = LocalAdventureEntryRepository(
+        database: reopenedDb,
+      );
+      final restoredA = await reopenedEntryRepo.getEntriesByGameId(gameA.id);
+      expect(restoredA, [entryFull, entryMinimal]);
+      expect(await reopenedEntryRepo.getEntriesByGameId(gameB.id), isEmpty);
+      await reopenedDb.close();
+    });
+
+    test(
+      'UT-M04: 同一ゲームの複数日付・同日複数件が played_on DESC, created_at DESC で並ぶ',
+      () async {
+        final game = Game.create(id: 'game-1', title: 'テストゲーム');
+        await gameRepo.saveGame(game);
+
+        final e1 = AdventureEntry.create(
+          id: 'e1',
+          gameId: game.id,
+          playedOn: DateTime(2026, 11, 20),
+          comment: '古い日',
+          now: DateTime.fromMillisecondsSinceEpoch(1796000001000),
         );
-        gameRepo = LocalGameRepository(database: appDatabase);
-        entryRepo = LocalAdventureEntryRepository(database: appDatabase);
-      });
+        final e2 = AdventureEntry.create(
+          id: 'e2',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '同日1件目',
+          now: DateTime.fromMillisecondsSinceEpoch(1796000002000),
+        );
+        final e3 = AdventureEntry.create(
+          id: 'e3',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '同日2件目（新しい）',
+          now: DateTime.fromMillisecondsSinceEpoch(1796000003000),
+        );
+        await entryRepo.saveEntry(e1);
+        await entryRepo.saveEntry(e2);
+        await entryRepo.saveEntry(e3);
 
-      tearDown(() async {
-        await appDatabase.close();
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+        final result = await entryRepo.getEntriesByGameId(game.id);
+        expect(result.map((e) => e.id).toList(), ['e3', 'e2', 'e1']);
+      },
+    );
 
-      test('UT-M03: ゲーム別保存・別ゲーム非混入・再オープン後の永続化復元', () async {
-        final gameA = Game.create(id: 'game-a', title: '遺跡のエコーズ');
-        final gameB = Game.create(id: 'game-b', title: '星屑のクロニクル');
-        await gameRepo.saveGame(gameA);
-        await gameRepo.saveGame(gameB);
+    test(
+      'UT-M05: 存在しないゲームIDへの保存は StateError となり孤立レコードを作らず既存データを保護する',
+      () async {
+        final game = Game.create(id: 'game-existing', title: '既存ゲーム');
+        await gameRepo.saveGame(game);
+        final existingEntry = AdventureEntry.create(
+          id: 'entry-existing',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '既存記録',
+        );
+        await entryRepo.saveEntry(existingEntry);
 
-        final entryFull = AdventureEntry.create(
-          id: 'entry-a1',
+        final orphanEntry = AdventureEntry.create(
+          id: 'entry-orphan',
+          gameId: 'non-existent-game',
+          playedOn: DateTime(2026, 12, 1),
+          comment: '孤立記録',
+        );
+
+        await expectLater(
+          () => entryRepo.saveEntry(orphanEntry),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(
+          await entryRepo.getEntriesByGameId('non-existent-game'),
+          isEmpty,
+        );
+        expect(await entryRepo.getEntriesByGameId(game.id), [existingEntry]);
+      },
+    );
+
+    test('UT-M06: GameRelatedRecordGateway の件数集計と対象ゲーム分のみの段階的削除', () async {
+      final gameA = Game.create(id: 'game-a', title: 'ゲームA');
+      final gameB = Game.create(id: 'game-b', title: 'ゲームB');
+      await gameRepo.saveGame(gameA);
+      await gameRepo.saveGame(gameB);
+
+      await entryRepo.saveEntry(
+        AdventureEntry.create(
+          id: 'a1',
           gameId: gameA.id,
           playedOn: DateTime(2026, 12, 1),
-          comment: '石橋を発見\n景色が最高だった',
-          nextTimeMemo: '次は東の遺跡を探索',
-          now: DateTime.fromMillisecondsSinceEpoch(1796100001000),
-        );
-        final entryMinimal = AdventureEntry.create(
-          id: 'entry-a2',
+        ),
+      );
+      await entryRepo.saveEntry(
+        AdventureEntry.create(
+          id: 'a2',
           gameId: gameA.id,
-          playedOn: DateTime(2026, 11, 30),
-          now: DateTime.fromMillisecondsSinceEpoch(1796100002000),
-        );
-        await entryRepo.saveEntry(entryFull);
-        await entryRepo.saveEntry(entryMinimal);
-
-        final entriesA = await entryRepo.getEntriesByGameId(gameA.id);
-        final entriesB = await entryRepo.getEntriesByGameId(gameB.id);
-        expect(entriesA.length, 2);
-        expect(entriesA.every((e) => e.gameId == gameA.id), isTrue);
-        expect(entriesB, isEmpty);
-
-        // DB再オープン後も復元されること
-        await appDatabase.close();
-        final reopenedDb = AppDatabase(
-          factory: databaseFactoryFfi,
-          databasePath: dbPath,
-        );
-        final reopenedEntryRepo = LocalAdventureEntryRepository(
-          database: reopenedDb,
-        );
-        final restoredA = await reopenedEntryRepo.getEntriesByGameId(gameA.id);
-        expect(restoredA, [entryFull, entryMinimal]);
-        expect(await reopenedEntryRepo.getEntriesByGameId(gameB.id), isEmpty);
-        await reopenedDb.close();
-      });
-
-      test(
-        'UT-M04: 同一ゲームの複数日付・同日複数件が played_on DESC, created_at DESC で並ぶ',
-        () async {
-          final game = Game.create(id: 'game-1', title: 'テストゲーム');
-          await gameRepo.saveGame(game);
-
-          final e1 = AdventureEntry.create(
-            id: 'e1',
-            gameId: game.id,
-            playedOn: DateTime(2026, 11, 20),
-            comment: '古い日',
-            now: DateTime.fromMillisecondsSinceEpoch(1796000001000),
-          );
-          final e2 = AdventureEntry.create(
-            id: 'e2',
-            gameId: game.id,
-            playedOn: DateTime(2026, 12, 1),
-            comment: '同日1件目',
-            now: DateTime.fromMillisecondsSinceEpoch(1796000002000),
-          );
-          final e3 = AdventureEntry.create(
-            id: 'e3',
-            gameId: game.id,
-            playedOn: DateTime(2026, 12, 1),
-            comment: '同日2件目（新しい）',
-            now: DateTime.fromMillisecondsSinceEpoch(1796000003000),
-          );
-          await entryRepo.saveEntry(e1);
-          await entryRepo.saveEntry(e2);
-          await entryRepo.saveEntry(e3);
-
-          final result = await entryRepo.getEntriesByGameId(game.id);
-          expect(result.map((e) => e.id).toList(), ['e3', 'e2', 'e1']);
-        },
-      );
-
-      test(
-        'UT-M05: 存在しないゲームIDへの保存は StateError となり孤立レコードを作らず既存データを保護する',
-        () async {
-          final game = Game.create(id: 'game-existing', title: '既存ゲーム');
-          await gameRepo.saveGame(game);
-          final existingEntry = AdventureEntry.create(
-            id: 'entry-existing',
-            gameId: game.id,
-            playedOn: DateTime(2026, 12, 1),
-            comment: '既存記録',
-          );
-          await entryRepo.saveEntry(existingEntry);
-
-          final orphanEntry = AdventureEntry.create(
-            id: 'entry-orphan',
-            gameId: 'non-existent-game',
-            playedOn: DateTime(2026, 12, 1),
-            comment: '孤立記録',
-          );
-
-          await expectLater(
-            () => entryRepo.saveEntry(orphanEntry),
-            throwsA(isA<StateError>()),
-          );
-
-          expect(
-            await entryRepo.getEntriesByGameId('non-existent-game'),
-            isEmpty,
-          );
-          expect(await entryRepo.getEntriesByGameId(game.id), [existingEntry]);
-        },
-      );
-
-      test('UT-M06: GameRelatedRecordGateway の件数集計と対象ゲーム分のみの段階的削除', () async {
-        final gameA = Game.create(id: 'game-a', title: 'ゲームA');
-        final gameB = Game.create(id: 'game-b', title: 'ゲームB');
-        await gameRepo.saveGame(gameA);
-        await gameRepo.saveGame(gameB);
-
-        await entryRepo.saveEntry(
-          AdventureEntry.create(
-            id: 'a1',
-            gameId: gameA.id,
-            playedOn: DateTime(2026, 12, 1),
-          ),
-        );
-        await entryRepo.saveEntry(
-          AdventureEntry.create(
-            id: 'a2',
-            gameId: gameA.id,
-            playedOn: DateTime(2026, 12, 1),
-          ),
-        );
-        final entryB = AdventureEntry.create(
-          id: 'b1',
-          gameId: gameB.id,
           playedOn: DateTime(2026, 12, 1),
-        );
-        await entryRepo.saveEntry(entryB);
+        ),
+      );
+      final entryB = AdventureEntry.create(
+        id: 'b1',
+        gameId: gameB.id,
+        playedOn: DateTime(2026, 12, 1),
+      );
+      await entryRepo.saveEntry(entryB);
 
-        expect(await entryRepo.countRelatedRecords(gameA.id), 2);
-        expect(await entryRepo.countRelatedRecords(gameB.id), 1);
+      expect(await entryRepo.countRelatedRecords(gameA.id), 2);
+      expect(await entryRepo.countRelatedRecords(gameB.id), 1);
 
-        await entryRepo.deleteRelatedRecords(gameA.id);
+      await entryRepo.deleteRelatedRecords(gameA.id);
 
-        expect(await entryRepo.countRelatedRecords(gameA.id), 0);
-        expect(await entryRepo.getEntriesByGameId(gameA.id), isEmpty);
-        expect(await entryRepo.getEntriesByGameId(gameB.id), [entryB]);
-      });
+      expect(await entryRepo.countRelatedRecords(gameA.id), 0);
+      expect(await entryRepo.getEntriesByGameId(gameA.id), isEmpty);
+      expect(await entryRepo.getEntriesByGameId(gameB.id), [entryB]);
+    });
 
-      test('UT-M08: DB v1（gamesのみ）から v2 へのマイグレーション時に既存ゲームが保持される', () async {
-        final migrationDir = await Directory.systemTemp.createTemp(
-          'tmgr88_migration_',
-        );
-        final migrationDbPath = '${migrationDir.path}/games_v1.db';
-        try {
-          // v1 スキーマのDBを直接作成して既存ゲームを登録
-          final v1Db = await databaseFactoryFfi.openDatabase(
-            migrationDbPath,
-            options: OpenDatabaseOptions(
-              version: 1,
-              onCreate: (db, _) async {
-                await db.execute('''
+    test('UT-M08: DB v1（gamesのみ）から v2 へのマイグレーション時に既存ゲームが保持される', () async {
+      final migrationDir = await Directory.systemTemp.createTemp(
+        'tmgr88_migration_',
+      );
+      final migrationDbPath = '${migrationDir.path}/games_v1.db';
+      try {
+        // v1 スキーマのDBを直接作成して既存ゲームを登録
+        final v1Db = await databaseFactoryFfi.openDatabase(
+          migrationDbPath,
+          options: OpenDatabaseOptions(
+            version: 1,
+            onCreate: (db, _) async {
+              await db.execute('''
                 CREATE TABLE games (
                   id TEXT PRIMARY KEY NOT NULL,
                   title TEXT NOT NULL CHECK (length(trim(title)) > 0),
@@ -210,54 +208,135 @@ void main() {
                   updated_at INTEGER NOT NULL
                 )
               ''');
-                await db.execute(
-                  'CREATE INDEX idx_games_created_at ON games(created_at DESC)',
-                );
-              },
-            ),
-          );
-          final legacyGame = Game.create(
-            id: 'legacy-game-1',
-            title: 'v1既存ゲーム',
-            platform: 'Nintendo Switch',
-            playStatus: PlayStatus.playing,
-          );
-          await v1Db.insert('games', legacyGame.toMap());
-          await v1Db.close();
+              await db.execute(
+                'CREATE INDEX idx_games_created_at ON games(created_at DESC)',
+              );
+            },
+          ),
+        );
+        final legacyGame = Game.create(
+          id: 'legacy-game-1',
+          title: 'v1既存ゲーム',
+          platform: 'Nintendo Switch',
+          playStatus: PlayStatus.playing,
+        );
+        await v1Db.insert('games', legacyGame.toMap());
+        await v1Db.close();
 
-          // v2 AppDatabase で開いて移行を確認
-          final v2Db = AppDatabase(
-            factory: databaseFactoryFfi,
-            databasePath: migrationDbPath,
-          );
-          final v2GameRepo = LocalGameRepository(database: v2Db);
-          final v2EntryRepo = LocalAdventureEntryRepository(database: v2Db);
+        // v2 AppDatabase で開いて移行を確認
+        final v2Db = AppDatabase(
+          factory: databaseFactoryFfi,
+          databasePath: migrationDbPath,
+        );
+        final v2GameRepo = LocalGameRepository(database: v2Db);
+        final v2EntryRepo = LocalAdventureEntryRepository(database: v2Db);
 
-          final games = await v2GameRepo.getGames();
-          expect(games.length, 1);
-          expect(games.first.id, legacyGame.id);
-          expect(games.first.title, 'v1既存ゲーム');
-          expect(games.first.platform, 'Nintendo Switch');
+        final games = await v2GameRepo.getGames();
+        expect(games.length, 1);
+        expect(games.first.id, legacyGame.id);
+        expect(games.first.title, 'v1既存ゲーム');
+        expect(games.first.platform, 'Nintendo Switch');
 
-          // 移行後のDBへ冒険記録を追加・取得できること
-          final newEntry = AdventureEntry.create(
-            id: 'migrated-entry-1',
-            gameId: legacyGame.id,
-            playedOn: DateTime(2026, 12, 1),
-            comment: '移行後の初記録',
-          );
-          await v2EntryRepo.saveEntry(newEntry);
-          expect(await v2EntryRepo.getEntriesByGameId(legacyGame.id), [
-            newEntry,
-          ]);
+        // 移行後のDBへ冒険記録を追加・取得できること
+        final newEntry = AdventureEntry.create(
+          id: 'migrated-entry-1',
+          gameId: legacyGame.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '移行後の初記録',
+        );
+        await v2EntryRepo.saveEntry(newEntry);
+        expect(await v2EntryRepo.getEntriesByGameId(legacyGame.id), [newEntry]);
 
-          await v2Db.close();
-        } finally {
-          if (await migrationDir.exists()) {
-            await migrationDir.delete(recursive: true);
-          }
+        await v2Db.close();
+      } finally {
+        if (await migrationDir.exists()) {
+          await migrationDir.delete(recursive: true);
         }
-      });
-    },
-  );
+      }
+    });
+
+    test(
+      'UT-M17: FR-M04 日付部分更新で時系列順が更新され、感想・次回メモ・作成日時・他記録が保持され、未存在IDはStateErrorになる',
+      () async {
+        final gameA = Game.create(id: 'game-a', title: 'ゲームA');
+        final gameB = Game.create(id: 'game-b', title: 'ゲームB');
+        await gameRepo.saveGame(gameA);
+        await gameRepo.saveGame(gameB);
+
+        final t1 = DateTime.fromMillisecondsSinceEpoch(1796100001000);
+        final t2 = DateTime.fromMillisecondsSinceEpoch(1796100002000);
+        final t3 = DateTime.fromMillisecondsSinceEpoch(1796100003000);
+
+        final eOld = AdventureEntry.create(
+          id: 'entry-old',
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 11, 10),
+          comment: '1行目\n2行目',
+          nextTimeMemo: '次回メモ',
+          now: t1,
+        );
+        final eNew = AdventureEntry.create(
+          id: 'entry-new',
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 11, 20),
+          comment: '新しい記録',
+          now: t2,
+        );
+        final eOtherGame = AdventureEntry.create(
+          id: 'entry-other',
+          gameId: gameB.id,
+          playedOn: DateTime(2026, 11, 15),
+          comment: '別ゲーム記録',
+          now: t3,
+        );
+
+        await entryRepo.saveEntry(eOld);
+        await entryRepo.saveEntry(eNew);
+        await entryRepo.saveEntry(eOtherGame);
+
+        // 初期順: eNew(11/20) -> eOld(11/10)
+        final before = await entryRepo.getEntriesByGameId(gameA.id);
+        expect(before.map((e) => e.id).toList(), ['entry-new', 'entry-old']);
+
+        // eOld の日付を 2026-11-25 へ修正
+        final updatedAt = DateTime.fromMillisecondsSinceEpoch(1796200000000);
+        await entryRepo.updateEntryDate(
+          entryId: eOld.id,
+          playedOn: DateTime(2026, 11, 25, 18, 30),
+          updatedAt: updatedAt,
+        );
+
+        final after = await entryRepo.getEntriesByGameId(gameA.id);
+        expect(after.map((e) => e.id).toList(), ['entry-old', 'entry-new']);
+        final updatedOld = after.first;
+        expect(updatedOld.playedOn, DateTime(2026, 11, 25));
+        expect(updatedOld.comment, '1行目\n2行目');
+        expect(updatedOld.nextTimeMemo, '次回メモ');
+        expect(updatedOld.createdAt, t1);
+        expect(updatedOld.updatedAt, updatedAt);
+
+        // 他記録・別ゲーム記録に影響がないこと
+        expect(after.last, eNew);
+        expect(await entryRepo.getEntriesByGameId(gameB.id), [eOtherGame]);
+
+        // 空ID・未存在IDの異常系
+        await expectLater(
+          entryRepo.updateEntryDate(
+            entryId: '   ',
+            playedOn: DateTime(2026, 11, 26),
+            updatedAt: updatedAt,
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          entryRepo.updateEntryDate(
+            entryId: 'missing-entry-id',
+            playedOn: DateTime(2026, 11, 26),
+            updatedAt: updatedAt,
+          ),
+          throwsStateError,
+        );
+      },
+    );
+  });
 }

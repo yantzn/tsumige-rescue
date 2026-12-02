@@ -123,6 +123,17 @@ class _FailingSaveRepository implements AdventureEntryRepository {
     }
     await _inner.saveEntry(entry);
   }
+
+  @override
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  }) => _inner.updateEntryDate(
+    entryId: entryId,
+    playedOn: playedOn,
+    updatedAt: updatedAt,
+  );
 }
 
 Future<void> _settleWithRealIo(WidgetTester tester) async {
