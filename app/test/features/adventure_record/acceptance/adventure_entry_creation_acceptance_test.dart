@@ -37,6 +37,17 @@ class _FaultInjectableAdventureEntryRepository
   }
 
   @override
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  }) => _inner.updateEntryDate(
+    entryId: entryId,
+    playedOn: playedOn,
+    updatedAt: updatedAt,
+  );
+
+  @override
   Future<int> countEntriesByGameId(String gameId) =>
       _inner.countEntriesByGameId(gameId);
 

@@ -1,9 +1,10 @@
-# 詳細設計書: ゲーム別冒険記録の作成・画像追加・感想入力機能
+# 詳細設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92） / 機能要件: FR-M01・FR-M02・FR-M03
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04
 <!-- trace: FR-M01: detailed-design -->
 <!-- trace: FR-M02: detailed-design -->
 <!-- trace: FR-M03: detailed-design -->
+<!-- trace: FR-M04: detailed-design -->
 
 ## 1. 責務と依存関係
 
@@ -26,12 +27,13 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
     - `Future<void> validateCandidateFile(String sourcePath)`（選択直後の事前検証用：存在・容量・マジックバイト検証）
   - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
 - **`app/lib/features/adventure_record/domain/adventure_entry.dart`**（Domain層）
-  - 責務: 冒険記録エンティティ `AdventureEntry` の定義（`mediaAssets: List<MediaAsset>` を保持、既定は空リスト `const []`）、必須項目バリデーション、日付正規化、改行保持任意項目正規化、DB Map 相互変換。
+  - 責務: 冒険記録エンティティ `AdventureEntry` の定義（`mediaAssets: List<MediaAsset>` を保持、既定は空リスト `const []`）、必須項目バリデーション、日付正規化、改行保持任意項目正規化、日付修正用 `updatePlayedOn(DateTime playedOn, {DateTime? now})`（時刻切落し正規化・`updatedAt` 更新・その他のフィールド不変）、DB Map 相互変換。
   - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
 - **`app/lib/features/adventure_record/domain/adventure_entry_repository.dart`**（Domain層）
   - 責務: `AdventureEntryRepository` 抽象インターフェース。
     - `Future<List<AdventureEntry>> getEntriesByGameId(String gameId)`（紐付く `mediaAssets` も `sort_order ASC` で結合して返す）
     - `Future<void> saveEntry(AdventureEntry entry)`（`adventure_entries` と `entry.mediaAssets` を同一トランザクションで保存）
+    - `Future<void> updateEntryDate({required String entryId, required DateTime playedOn, required DateTime updatedAt})`（対象記録の `played_on` と `updated_at` のみを安全に部分更新し、未存在時は `StateError`）
     - `Future<int> countEntriesByGameId(String gameId)`
     - `Future<void> deleteEntriesByGameId(String gameId)`（`adventure_entries`・`media_assets`・管理コピー画像を段階的に削除）
 - **`app/lib/features/adventure_record/data/local_media_storage_service.dart`**（Data層）
@@ -47,9 +49,15 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
   - `saveEntry` 時にトランザクション内で `games` 存在確認 → `adventure_entries` INSERT → `media_assets` INSERT を実行。
   - `getEntriesByGameId` 時に `adventure_entries` と対象 `entry_id` 群の `media_assets` を取得して結合する。
   - `deleteEntriesByGameId` 時にトランザクションで `media_assets` の `original_path` 一覧を取得してから `media_assets`・`adventure_entries` を削除し、コミット成功後に `MediaStorageService.deleteManagedFiles` で管理コピーファイルを削除する。
+  - `updateEntryDate` 時にトランザクション内で `UPDATE adventure_entries SET played_on = ?, updated_at = ? WHERE id = ?` を実行する。`comment`・`next_time_memo`・`created_at`・`game_id`・`media_assets` には一切触れず、更新件数が 0 件の場合は `StateError` をスローする。
 - **`app/lib/features/adventure_record/presentation/adventure_record_controller.dart`**（Presentation層・状態管理）
-  - 責務: `ChangeNotifier` による対象ゲーム別冒険記録の状態管理、および画像選択・検証・コピー・補償ロールバック付き保存のオーケストレーション。
+  - 責務: `ChangeNotifier` による対象ゲーム別冒険記録の状態管理、および画像選択・検証・コピー・補償ロールバック付き保存および日付修正のオーケストレーション。
   - 追加提供メソッド:
+    - `Future<AdventureEntry?> updateEntryDate({required String gameId, required String entryId, required DateTime playedOn})`:
+      1. `_isSaving` が `true` の場合は多重実行を抑止して `null` を返す。`gameId` または `entryId` が空の場合は `_saveErrorMessage` を設定して `null` を返す。
+      2. `_repository.updateEntryDate(entryId: trimmedEntryId, playedOn: normalizedDate, updatedAt: updatedAt)` を実行する。
+      3. 成功後は `_repository.getEntriesByGameId(trimmedGameId)` を再取得し、SQLite の `ORDER BY played_on DESC, created_at DESC, id ASC` による時系列順で `_entriesByGameId[trimmedGameId]` を更新して、更新後の `AdventureEntry` を返す（再取得失敗時は既存キャッシュの対象要素のみ `updatePlayedOn` で差し替え同一ソート順で並べ直し、読み込みエラーメッセージのみ設定する）。
+      4. 対象未存在（`StateError`）または DB エラー時は `_saveErrorMessage` を設定し、既存の `_entriesByGameId[trimmedGameId]` を一切変更せずに `null` を返す。
     - `Future<AdventureImagePickResult> pickImages()`: `AdventureImagePicker` を呼び出し、選択された各候補に対して `MediaStorageService.validateCandidateFile` で事前検証を実施する。不正ファイルが含まれる場合は有効なファイルと失敗件数／理由を安全に返す（元画像・既存状態は変更しない）。
     - `Future<AdventureEntry?> createEntry({required String gameId, required DateTime playedOn, String? comment, String? nextTimeMemo, List<SelectedImageCandidate> selectedImages = const []})`:
       1. `selectedImages` があれば順番に `MediaStorageService.importImage` で管理コピーを作成し、`createdPaths` を追跡する。
@@ -103,6 +111,8 @@ class AdventureEntry {
 <!-- trace: AC-TMGR-45-2: detailed-design -->
 <!-- trace: AC-TMGR-47-1: detailed-design -->
 <!-- trace: AC-TMGR-47-2: detailed-design -->
+<!-- trace: AC-TMGR-48-1: detailed-design -->
+<!-- trace: AC-TMGR-48-2: detailed-design -->
 
 ## 3. 画面状態遷移とイベント処理
 
@@ -133,6 +143,7 @@ class AdventureEntry {
 3. ファイルが存在しない場合、パス解決に失敗した場合、または `Image.file` の `errorBuilder` が呼ばれた場合は、クラッシュさせず「画像を読み込めませんでした」の古書調代替枠を表示する。
 4. 感想・出来事（`entry.comment`）および次回プレイメモ（`entry.nextTimeMemo`）は `!= null && trim().isNotEmpty` のときのみ表示し、`maxLines` や `overflow` による省略を行わず複数行・改行をそのまま表示する（感想表示ウィジェットには `Key('adventure_entry_comment_${entry.id}')` を付与）。
 5. SC-06 の感想・出来事入力欄（`Key('adventure_comment_field')`）は `keyboardType: TextInputType.multiline`、`textInputAction: TextInputAction.newline`、任意保存案内（`helperText`）を備え、空欄のままでもエラーにせず保存できる。
+6. `_AdventureEntryCard` は各記録の日付（`Key('adventure_entry_date_${entry.id}')`）と「日付を変更」ボタン（`Key('adventure_entry_edit_date_${entry.id}')`、タップ領域 48dp 以上）を備える。タップで `showDatePicker(initialDate: entry.playedOn, firstDate: DateTime(2000, 1, 1), lastDate: DateTime(2100, 12, 31))` を開き、キャンセル時および同一日付選択時は更新を実行しない。別日付を確定すると `adventureCtrl.updateEntryDate(...)` を呼び出し、成功時は完了通知（`冒険日を更新しました`）とともに一覧の時系列順・カード日付・最終記録日を即時反映し、失敗時は封蝋の深紅でエラー通知して既存表示・データを維持する。
 
 ## 4. 異常時の処理とデータ保全
 
@@ -141,9 +152,11 @@ class AdventureEntry {
 - **読み込み失敗（存在しない・空ファイル・非対応形式・20MB超過・IOエラー）**: 対象画像を拒否しエラー通知を表示。元画像・他の有効な選択画像・既存記録を保持する。
 - **保存途中の部分失敗（コピー失敗・DB失敗）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。端末の元画像・既存 DB レコード・既存の管理コピー画像には一切影響を与えず、SC-06 に留まって入力中の複数行感想・次回メモ・選択画像を保持する。
 - **保存後のファイル欠損**: 欠損を安全にハンドリングして代替表示を行い、同一記録の日付・感想・次回メモや他の記録の表示を維持する。
+- **日付修正キャンセル・未存在記録・DB更新失敗**: 日付ピッカーのキャンセル時は書き込みを行わない。対象記録が既に削除されている場合（`StateError`）や DB 更新失敗時はトランザクションをロールバックし、封蝋エラー通知を表示して既存の記録・感想・次回メモ・添付画像・管理コピーを一切失わない。
 <!-- trace: AC-TMGR-46-3: detailed-design -->
 <!-- trace: AC-TMGR-45-3: detailed-design -->
 <!-- trace: AC-TMGR-47-3: detailed-design -->
+<!-- trace: AC-TMGR-48-3: detailed-design -->
 
 ## 5. 変更履歴
 
@@ -152,3 +165,4 @@ class AdventureEntry {
 | 2026-12-01 | TMGR-88  | 初版作成（AppDatabase 抽出、AdventureEntry ドメイン/リポジトリ/コントローラ、SC-06 フォーム・SC-05 連携） |
 | 2026-12-01 | TMGR-94  | MediaAsset・AdventureImagePicker・MediaStorageService・LocalMediaStorageService・補償ロールバック・SC-06画像UI・SC-05画像表示と欠損代替を追加 |
 | 2026-12-01 | TMGR-93  | FR-M03 / TMGR-47 対応（改行コード統一正規化、SC-06 `TextInputAction.newline`・任意案内、SC-05 空白のみ防御と感想表示キー付与）を追加 |
+| 2026-12-02 | TMGR-95  | FR-M04 / TMGR-48 対応（`AdventureEntry.updatePlayedOn`、`AdventureEntryRepository.updateEntryDate`、`AdventureRecordController.updateEntryDate`、SC-05 カードの日付変更ボタンとピッカー連携）を追加 |

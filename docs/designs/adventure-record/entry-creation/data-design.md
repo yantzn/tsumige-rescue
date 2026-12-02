@@ -1,9 +1,10 @@
-# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力機能
+# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92） / 機能要件: FR-M01・FR-M02・FR-M03
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04
 <!-- trace: FR-M01: data-design -->
 <!-- trace: FR-M02: data-design -->
 <!-- trace: FR-M03: data-design -->
+<!-- trace: FR-M04: data-design -->
 
 ## 1. 永続化方針
 
@@ -129,9 +130,15 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
     - `deleteEntriesByGameId(gameId)` はトランザクション内で対象 `game_id` の `adventure_entries.id` を取得し、紐付く `media_assets` の `original_path` を控えたうえで `media_assets` と `adventure_entries` を削除し、コミット成功後に対象の管理コピーファイルのみを削除する（他ゲームのデータ・ファイルおよび端末の元画像は一切変更・削除しない）。
   - **ファイル欠損時の耐障害性（TF-C06）**:
     - 読み込み時に管理コピーファイルが欠損していても例外でクラッシュさせず、UI 側で代替表示を行う。
+  - **冒険日の部分更新と時系列順序の一貫性（FR-M04）**:
+    - 日付修正時は SQLite トランザクション内で `UPDATE adventure_entries SET played_on = ?, updated_at = ? WHERE id = ?` のみを実行する。`played_on` は ISO-8601 の `YYYY-MM-DD` 固定長文字列で保存されるため、既存の複合インデックス `idx_adventure_entries_game_played(game_id, played_on DESC, created_at DESC, id ASC)` による時系列順ソートがそのまま機能し、スキーマバージョン（v3）の変更は不要。
+    - `comment`・`next_time_memo`・`created_at`・`game_id` および `media_assets` テーブル・アプリ管理コピー画像ファイルには一切変更を加えない。対象 `id` が存在しない場合（更新件数 0 件）は `StateError` をスローしてロールバックする。
 <!-- trace: AC-TMGR-46-3: data-design -->
 <!-- trace: AC-TMGR-45-3: data-design -->
 <!-- trace: AC-TMGR-47-3: data-design -->
+<!-- trace: AC-TMGR-48-1: data-design -->
+<!-- trace: AC-TMGR-48-2: data-design -->
+<!-- trace: AC-TMGR-48-3: data-design -->
 
 ## 6. 変更履歴
 
@@ -140,3 +147,4 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
 | 2026-12-01 | TMGR-88  | 初版作成（TBL-02 `adventure_entries` 定義、DB v1→v2 移行、整合性・段階的削除連携） |
 | 2026-12-01 | TMGR-94  | TBL-03 `media_assets` 定義、DB v2→v3 移行、FILE-02 管理コピー・マジックバイト/容量/パス検証・部分失敗補償・段階的削除連携を追加 |
 | 2026-12-01 | TMGR-93  | FR-M03 / TMGR-47 対応（`comment` カラムの NULL 許容・改行コード統一正規化・スキーマ非破壊維持を明記） |
+| 2026-12-02 | TMGR-95  | FR-M04 / TMGR-48 対応（`played_on`/`updated_at` 部分更新・既存複合インデックスによる時系列ソート・スキーマ非破壊維持と添付画像/本文保全を明記） |

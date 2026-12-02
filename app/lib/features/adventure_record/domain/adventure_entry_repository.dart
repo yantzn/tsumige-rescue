@@ -8,6 +8,13 @@ abstract class AdventureEntryRepository {
   /// 対象ゲームに紐付く冒険記録を新規保存する
   Future<void> saveEntry(AdventureEntry entry);
 
+  /// 指定した冒険記録の冒険日と更新日時のみを安全に部分更新する
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  });
+
   /// 指定ゲームに紐付く冒険記録の件数を取得する
   Future<int> countEntriesByGameId(String gameId);
 

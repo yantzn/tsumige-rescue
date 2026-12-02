@@ -185,13 +185,7 @@ class AdventureRecordController extends ChangeNotifier {
         final current = List<AdventureEntry>.from(
           _entriesByGameId[trimmedGameId] ?? const [],
         )..add(entry);
-        current.sort((a, b) {
-          final dateCmp = b.playedOn.compareTo(a.playedOn);
-          if (dateCmp != 0) return dateCmp;
-          final createdCmp = b.createdAt.compareTo(a.createdAt);
-          if (createdCmp != 0) return createdCmp;
-          return a.id.compareTo(b.id);
-        });
+        current.sort(_compareEntries);
         _entriesByGameId[trimmedGameId] = current;
         _loadErrorsByGameId[trimmedGameId] = '冒険記録の取得に失敗しました';
       }
@@ -212,6 +206,94 @@ class AdventureRecordController extends ChangeNotifier {
       _isSaving = false;
       notifyListeners();
     }
+  }
+
+  /// 既存の冒険記録の冒険日のみを修正し、一覧の時系列順と表示を更新する。
+  /// 感想・次回メモ・添付画像・作成日時・他記録は変更せず、失敗時は既存状態を保持する。
+  Future<AdventureEntry?> updateEntryDate({
+    required String gameId,
+    required String entryId,
+    required DateTime playedOn,
+  }) async {
+    if (_isSaving) {
+      return null;
+    }
+
+    final trimmedGameId = gameId.trim();
+    final trimmedEntryId = entryId.trim();
+    if (trimmedGameId.isEmpty || trimmedEntryId.isEmpty) {
+      _saveErrorMessage = '対象の冒険記録が指定されていません';
+      notifyListeners();
+      return null;
+    }
+
+    _isSaving = true;
+    _saveErrorMessage = null;
+    notifyListeners();
+
+    final normalizedDate = AdventureEntry.normalizeDate(playedOn);
+    final updatedAt = DateTime.fromMillisecondsSinceEpoch(
+      DateTime.now().millisecondsSinceEpoch,
+    );
+
+    try {
+      await _repository.updateEntryDate(
+        entryId: trimmedEntryId,
+        playedOn: normalizedDate,
+        updatedAt: updatedAt,
+      );
+
+      try {
+        final refreshed = await _repository.getEntriesByGameId(trimmedGameId);
+        _entriesByGameId[trimmedGameId] = refreshed;
+        _loadErrorsByGameId[trimmedGameId] = null;
+        for (final item in refreshed) {
+          if (item.id == trimmedEntryId) {
+            return item;
+          }
+        }
+        return null;
+      } catch (_) {
+        final current = List<AdventureEntry>.from(
+          _entriesByGameId[trimmedGameId] ?? const [],
+        );
+        AdventureEntry? updatedEntry;
+        for (var i = 0; i < current.length; i++) {
+          if (current[i].id == trimmedEntryId) {
+            updatedEntry = current[i].updatePlayedOn(
+              normalizedDate,
+              now: updatedAt,
+            );
+            current[i] = updatedEntry;
+            break;
+          }
+        }
+        current.sort(_compareEntries);
+        _entriesByGameId[trimmedGameId] = current;
+        _loadErrorsByGameId[trimmedGameId] = '冒険記録の取得に失敗しました';
+        return updatedEntry;
+      }
+    } on StateError {
+      _saveErrorMessage = '対象の冒険記録が見つからないため日付を更新できませんでした';
+      return null;
+    } on ArgumentError {
+      _saveErrorMessage = '冒険日の更新内容が不正です';
+      return null;
+    } catch (_) {
+      _saveErrorMessage = '冒険日の更新に失敗しました';
+      return null;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  static int _compareEntries(AdventureEntry a, AdventureEntry b) {
+    final dateCmp = b.playedOn.compareTo(a.playedOn);
+    if (dateCmp != 0) return dateCmp;
+    final createdCmp = b.createdAt.compareTo(a.createdAt);
+    if (createdCmp != 0) return createdCmp;
+    return a.id.compareTo(b.id);
   }
 
   Future<void> _rollbackCreatedFiles(List<String> relativePaths) async {

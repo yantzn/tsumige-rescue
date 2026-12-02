@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/app/theme/antique_book_theme.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry_repository.dart';
@@ -44,6 +46,10 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
   bool failOnLoad = false;
   bool failOnSave = false;
   bool failOnSaveMissingGame = false;
+  bool failOnUpdateDate = false;
+  bool failOnUpdateDateMissing = false;
+  Completer<void>? updateDateCompleter;
+  int updateDateCallCount = 0;
 
   @override
   Future<List<AdventureEntry>> getEntriesByGameId(String gameId) async {
@@ -54,7 +60,9 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
       ..sort((a, b) {
         final dateCmp = b.playedOn.compareTo(a.playedOn);
         if (dateCmp != 0) return dateCmp;
-        return b.createdAt.compareTo(a.createdAt);
+        final createdCmp = b.createdAt.compareTo(a.createdAt);
+        if (createdCmp != 0) return createdCmp;
+        return a.id.compareTo(b.id);
       });
     return filtered;
   }
@@ -68,6 +76,30 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
       throw Exception('save error');
     }
     _entries.add(entry);
+  }
+
+  @override
+  Future<void> updateEntryDate({
+    required String entryId,
+    required DateTime playedOn,
+    required DateTime updatedAt,
+  }) async {
+    updateDateCallCount++;
+    final pending = updateDateCompleter;
+    if (pending != null) {
+      await pending.future;
+    }
+    if (failOnUpdateDateMissing) {
+      throw StateError('missing entry');
+    }
+    if (failOnUpdateDate) {
+      throw Exception('update date error');
+    }
+    final idx = _entries.indexWhere((e) => e.id == entryId);
+    if (idx < 0) {
+      throw StateError('missing entry');
+    }
+    _entries[idx] = _entries[idx].updatePlayedOn(playedOn, now: updatedAt);
   }
 
   @override
@@ -132,6 +164,78 @@ void main() {
       expect(ctrl.entriesForGame('game-1').length, 2);
       expect(ctrl.entriesForGame('game-1').first.comment, '再取得失敗時フォールバック');
     });
+
+    test(
+      'UT-M17 (CR-M04-02): updateEntryDate の再取得失敗フォールバック再ソートと isSaving 競合ガード',
+      () async {
+        final repo = _InMemoryAdventureEntryRepository();
+        final ctrl = AdventureRecordController(repository: repo);
+
+        final older = (await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 10),
+          comment: '古い記録の感想',
+          nextTimeMemo: '古い記録のメモ',
+        ))!;
+        final newer = (await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 20),
+          comment: '新しい記録の感想',
+        ))!;
+
+        // 1. updateEntryDate 成功後の getEntriesByGameId だけ失敗した場合、
+        //    メモリキャッシュの該当要素を updatePlayedOn で差し替えて時系列順へ再ソートする
+        repo.failOnLoad = true;
+        final fallbackUpdated = await ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: older.id,
+          playedOn: DateTime(2026, 11, 25),
+        );
+        expect(fallbackUpdated, isNotNull);
+        expect(fallbackUpdated!.playedOn, DateTime(2026, 11, 25));
+        expect(fallbackUpdated.comment, '古い記録の感想');
+        expect(fallbackUpdated.nextTimeMemo, '古い記録のメモ');
+        expect(fallbackUpdated.createdAt, older.createdAt);
+        expect(ctrl.saveErrorMessage, isNull);
+        expect(ctrl.loadErrorForGame('game-1'), '冒険記録の取得に失敗しました');
+        expect(ctrl.entriesForGame('game-1').map((e) => e.id).toList(), [
+          older.id,
+          newer.id,
+        ]);
+
+        // 2. isSaving 競合ガード: 進行中に2重呼び出しされた場合は null を返し、リポジトリを2回呼ばない
+        repo.failOnLoad = false;
+        final countBefore = repo.updateDateCallCount;
+        final completer = Completer<void>();
+        repo.updateDateCompleter = completer;
+
+        final firstFuture = ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: newer.id,
+          playedOn: DateTime(2026, 11, 28),
+        );
+        expect(ctrl.isSaving, isTrue);
+
+        final concurrentResult = await ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: older.id,
+          playedOn: DateTime(2026, 11, 29),
+        );
+        expect(concurrentResult, isNull);
+        expect(repo.updateDateCallCount, countBefore + 1);
+
+        completer.complete();
+        repo.updateDateCompleter = null;
+        final firstResult = await firstFuture;
+        expect(firstResult, isNotNull);
+        expect(firstResult!.playedOn, DateTime(2026, 11, 28));
+        expect(ctrl.isSaving, isFalse);
+        expect(ctrl.entriesForGame('game-1').map((e) => e.id).toList(), [
+          newer.id,
+          older.id,
+        ]);
+      },
+    );
   });
 
   group('SC-06 / SC-05 Widget Tests (WT-M01〜WT-M05)', () {
@@ -436,5 +540,156 @@ void main() {
       );
       expect(find.text('日付のみの冒険記録'), findsOneWidget);
     });
+
+    testWidgets(
+      'WT-M12: FR-M04 SC-05 の「日付を変更」で日付・時系列順・最終記録日が更新され、キャンセル・エラー時は既存表示を保持する',
+      (tester) async {
+        final game = Game.create(id: 'game-1', title: '時の冒険譚');
+        final gameRepo = _InMemoryGameRepository();
+        await gameRepo.saveGame(game);
+        final gameCtrl = GameController(repository: gameRepo);
+        await gameCtrl.loadGames();
+
+        final entryRepo = _InMemoryAdventureEntryRepository();
+        final entryCtrl = AdventureRecordController(repository: entryRepo);
+
+        final older = (await entryCtrl.createEntry(
+          gameId: game.id,
+          playedOn: DateTime(2026, 11, 10),
+          comment: '古い記録の感想',
+          nextTimeMemo: '古い記録の次回メモ',
+        ))!;
+        final newer = (await entryCtrl.createEntry(
+          gameId: game.id,
+          playedOn: DateTime(2026, 11, 20),
+          comment: '新しい記録の感想',
+        ))!;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: GameDetailScreen(
+              game: game,
+              controller: gameCtrl,
+              adventureRecordController: entryCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 初期状態: 最終記録日は 2026/11/20、並び順は newer -> older
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('game_detail_last_adventure_date')),
+              )
+              .data,
+          '2026/11/20',
+        );
+        expect(
+          tester
+              .getTopLeft(find.byKey(Key('adventure_entry_card_${newer.id}')))
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(Key('adventure_entry_card_${older.id}')))
+                .dy,
+          ),
+        );
+
+        // 1. キャンセル時は変更されない
+        final editOlderBtn = find.byKey(
+          Key('adventure_entry_edit_date_${older.id}'),
+        );
+        expect(tester.getSize(editOlderBtn).height, greaterThanOrEqualTo(48));
+        await tester.ensureVisible(editOlderBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(editOlderBtn);
+        await tester.pumpAndSettle();
+        // CR-M04-01 回帰: ピッカー表示中は日付変更ボタンが無効化され多重起動しない
+        expect(tester.widget<OutlinedButton>(editOlderBtn).onPressed, isNull);
+        await tester.tap(find.text('25'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('キャンセル'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<OutlinedButton>(editOlderBtn).onPressed,
+          isNotNull,
+        );
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(Key('adventure_entry_date_${older.id}')))
+              .data,
+          '2026/11/10',
+        );
+
+        // 2. 正常変更: older を 11/25 にすると先頭へ移動し最終記録日も更新され、感想・次回メモが保持される
+        await tester.tap(editOlderBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('25'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('決定'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('冒険日を更新しました'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(Key('adventure_entry_date_${older.id}')))
+              .data,
+          '2026/11/25',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('game_detail_last_adventure_date')),
+              )
+              .data,
+          '2026/11/25',
+        );
+        expect(
+          tester
+              .getTopLeft(find.byKey(Key('adventure_entry_card_${older.id}')))
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(Key('adventure_entry_card_${newer.id}')))
+                .dy,
+          ),
+        );
+        expect(find.text('古い記録の感想'), findsOneWidget);
+        expect(find.text('古い記録の次回メモ'), findsOneWidget);
+
+        // 3. 更新失敗時は封蝋エラー通知を表示し、既存表示を保持する
+        entryRepo.failOnUpdateDate = true;
+        final editNewerBtn = find.byKey(
+          Key('adventure_entry_edit_date_${newer.id}'),
+        );
+        await tester.ensureVisible(editNewerBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(editNewerBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('28'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('決定'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('冒険日の更新に失敗しました'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(Key('adventure_entry_date_${newer.id}')))
+              .data,
+          '2026/11/20',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('game_detail_last_adventure_date')),
+              )
+              .data,
+          '2026/11/25',
+        );
+      },
+    );
   });
 }

@@ -70,6 +70,24 @@ class AdventureEntry {
     );
   }
 
+  /// 冒険日のみを修正したコピーを返す（他の項目・添付画像・作成日時は保持し、updatedAt のみ更新）
+  AdventureEntry updatePlayedOn(DateTime newPlayedOn, {DateTime? now}) {
+    final rawTimestamp = now ?? DateTime.now();
+    final timestamp = DateTime.fromMillisecondsSinceEpoch(
+      rawTimestamp.millisecondsSinceEpoch,
+    );
+    return AdventureEntry(
+      id: id,
+      gameId: gameId,
+      playedOn: normalizeDate(newPlayedOn),
+      comment: comment,
+      nextTimeMemo: nextTimeMemo,
+      mediaAssets: mediaAssets,
+      createdAt: createdAt,
+      updatedAt: timestamp,
+    );
+  }
+
   /// 時刻を切り落としたローカル日付へ正規化する
   static DateTime normalizeDate(DateTime date) {
     return DateTime(date.year, date.month, date.day);

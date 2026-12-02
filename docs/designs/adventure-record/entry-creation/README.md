@@ -1,6 +1,6 @@
-# ゲーム別冒険記録の作成・画像追加・感想入力
+# ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正
 
-関連要件は FR-M01・FR-M02・FR-M03、対応チケットは TMGR-46・TMGR-88（統合元 TMGR-90）、TMGR-45・TMGR-94（統合元 TMGR-91）、TMGR-47・TMGR-93（統合元 TMGR-92）。
+関連要件は FR-M01・FR-M02・FR-M03・FR-M04、対応チケットは TMGR-46・TMGR-88（統合元 TMGR-90）、TMGR-45・TMGR-94（統合元 TMGR-91）、TMGR-47・TMGR-93（統合元 TMGR-92）、TMGR-48・TMGR-95（統合元 TMGR-96）。
 
 - [基本設計](basic-design.md)
 - [詳細設計](detailed-design.md)
