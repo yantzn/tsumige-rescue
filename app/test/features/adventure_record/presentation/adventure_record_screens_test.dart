@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/app/theme/antique_book_theme.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry_repository.dart';
@@ -46,6 +48,8 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
   bool failOnSaveMissingGame = false;
   bool failOnUpdateDate = false;
   bool failOnUpdateDateMissing = false;
+  Completer<void>? updateDateCompleter;
+  int updateDateCallCount = 0;
 
   @override
   Future<List<AdventureEntry>> getEntriesByGameId(String gameId) async {
@@ -80,6 +84,11 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
     required DateTime playedOn,
     required DateTime updatedAt,
   }) async {
+    updateDateCallCount++;
+    final pending = updateDateCompleter;
+    if (pending != null) {
+      await pending.future;
+    }
     if (failOnUpdateDateMissing) {
       throw StateError('missing entry');
     }
@@ -155,6 +164,78 @@ void main() {
       expect(ctrl.entriesForGame('game-1').length, 2);
       expect(ctrl.entriesForGame('game-1').first.comment, '再取得失敗時フォールバック');
     });
+
+    test(
+      'UT-M17 (CR-M04-02): updateEntryDate の再取得失敗フォールバック再ソートと isSaving 競合ガード',
+      () async {
+        final repo = _InMemoryAdventureEntryRepository();
+        final ctrl = AdventureRecordController(repository: repo);
+
+        final older = (await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 10),
+          comment: '古い記録の感想',
+          nextTimeMemo: '古い記録のメモ',
+        ))!;
+        final newer = (await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 20),
+          comment: '新しい記録の感想',
+        ))!;
+
+        // 1. updateEntryDate 成功後の getEntriesByGameId だけ失敗した場合、
+        //    メモリキャッシュの該当要素を updatePlayedOn で差し替えて時系列順へ再ソートする
+        repo.failOnLoad = true;
+        final fallbackUpdated = await ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: older.id,
+          playedOn: DateTime(2026, 11, 25),
+        );
+        expect(fallbackUpdated, isNotNull);
+        expect(fallbackUpdated!.playedOn, DateTime(2026, 11, 25));
+        expect(fallbackUpdated.comment, '古い記録の感想');
+        expect(fallbackUpdated.nextTimeMemo, '古い記録のメモ');
+        expect(fallbackUpdated.createdAt, older.createdAt);
+        expect(ctrl.saveErrorMessage, isNull);
+        expect(ctrl.loadErrorForGame('game-1'), '冒険記録の取得に失敗しました');
+        expect(ctrl.entriesForGame('game-1').map((e) => e.id).toList(), [
+          older.id,
+          newer.id,
+        ]);
+
+        // 2. isSaving 競合ガード: 進行中に2重呼び出しされた場合は null を返し、リポジトリを2回呼ばない
+        repo.failOnLoad = false;
+        final countBefore = repo.updateDateCallCount;
+        final completer = Completer<void>();
+        repo.updateDateCompleter = completer;
+
+        final firstFuture = ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: newer.id,
+          playedOn: DateTime(2026, 11, 28),
+        );
+        expect(ctrl.isSaving, isTrue);
+
+        final concurrentResult = await ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: older.id,
+          playedOn: DateTime(2026, 11, 29),
+        );
+        expect(concurrentResult, isNull);
+        expect(repo.updateDateCallCount, countBefore + 1);
+
+        completer.complete();
+        repo.updateDateCompleter = null;
+        final firstResult = await firstFuture;
+        expect(firstResult, isNotNull);
+        expect(firstResult!.playedOn, DateTime(2026, 11, 28));
+        expect(ctrl.isSaving, isFalse);
+        expect(ctrl.entriesForGame('game-1').map((e) => e.id).toList(), [
+          newer.id,
+          older.id,
+        ]);
+      },
+    );
   });
 
   group('SC-06 / SC-05 Widget Tests (WT-M01〜WT-M05)', () {
@@ -525,10 +606,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(editOlderBtn);
         await tester.pumpAndSettle();
+        // CR-M04-01 回帰: ピッカー表示中は日付変更ボタンが無効化され多重起動しない
+        expect(tester.widget<OutlinedButton>(editOlderBtn).onPressed, isNull);
         await tester.tap(find.text('25'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('キャンセル'));
         await tester.pumpAndSettle();
+        expect(
+          tester.widget<OutlinedButton>(editOlderBtn).onPressed,
+          isNotNull,
+        );
 
         expect(
           tester

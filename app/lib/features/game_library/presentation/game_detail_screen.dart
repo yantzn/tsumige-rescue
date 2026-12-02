@@ -32,6 +32,7 @@ class GameDetailScreen extends StatefulWidget {
 class _GameDetailScreenState extends State<GameDetailScreen> {
   bool _isDeleteFlowActive = false;
   bool _isExecutingDelete = false;
+  bool _isDatePickerOpen = false;
 
   @override
   void initState() {
@@ -66,20 +67,29 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   ) async {
     final adventureCtrl = widget.adventureRecordController;
     if (_isDeleteFlowActive ||
+        _isDatePickerOpen ||
         adventureCtrl == null ||
         adventureCtrl.isSaving) {
       return;
     }
 
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: entry.playedOn,
-      firstDate: DateTime(2000, 1, 1),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: '冒険した日を変更',
-      cancelText: 'キャンセル',
-      confirmText: '決定',
-    );
+    setState(() => _isDatePickerOpen = true);
+    final DateTime? picked;
+    try {
+      picked = await showDatePicker(
+        context: context,
+        initialDate: entry.playedOn,
+        firstDate: DateTime(2000, 1, 1),
+        lastDate: DateTime(2100, 12, 31),
+        helpText: '冒険した日を変更',
+        cancelText: 'キャンセル',
+        confirmText: '決定',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isDatePickerOpen = false);
+      }
+    }
     if (picked == null || !mounted) {
       return;
     }
@@ -544,7 +554,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     required AdventureRecordController adventureCtrl,
   }) {
     final gameId = currentGame.id;
-    final isDateEditDisabled = _isDeleteFlowActive || adventureCtrl.isSaving;
+    final isDateEditDisabled =
+        _isDeleteFlowActive || _isDatePickerOpen || adventureCtrl.isSaving;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
