@@ -126,6 +126,16 @@ class _FakeAdventureRepository implements AdventureEntryRepository {
       _entries.where((e) => e.gameId == gameId).toList();
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) async {
+    for (final entry in _entries) {
+      if (entry.gameId == gameId && entry.hasNextTimeMemo) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) async => _entries.add(entry);
 
   @override

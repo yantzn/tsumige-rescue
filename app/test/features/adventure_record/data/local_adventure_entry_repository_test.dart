@@ -338,5 +338,118 @@ void main() {
         );
       },
     );
+
+    test(
+      'UT-M19: 基本再開カード向け直近次回メモ参照（最新メモ・未入力スキップ・全角空白DB防御・0件null・別ゲーム非混入・日付修正追従）',
+      () async {
+        final gameA = Game.create(id: 'game-memo-a', title: 'メモありゲーム');
+        final gameB = Game.create(id: 'game-memo-b', title: '別ゲーム');
+        final gameEmpty = Game.create(id: 'game-memo-empty', title: '未登録ゲーム');
+        await gameRepo.saveGame(gameA);
+        await gameRepo.saveGame(gameB);
+        await gameRepo.saveGame(gameEmpty);
+
+        // 1. 記録0件のゲームは null（架空の予定を返さない）
+        expect(
+          await entryRepo.getLatestEntryWithNextTimeMemo(gameEmpty.id),
+          isNull,
+        );
+
+        // 2. メモ未入力の記録しかないゲームも null
+        final noMemoOnly = AdventureEntry.create(
+          id: 'e-empty-only',
+          gameId: gameEmpty.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '感想のみ',
+          nextTimeMemo: null,
+        );
+        await entryRepo.saveEntry(noMemoOnly);
+        expect(
+          await entryRepo.getLatestEntryWithNextTimeMemo(gameEmpty.id),
+          isNull,
+        );
+
+        // 3. ゲームA: 古い記録（メモあり）、中間記録（メモあり）、最新記録（メモ未入力）
+        final olderMemo = AdventureEntry.create(
+          id: 'e-a-1',
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 11, 10),
+          nextTimeMemo: '古いメモ: 東の洞窟を探索',
+          now: DateTime(2026, 11, 10, 12, 0),
+        );
+        final midMemo = AdventureEntry.create(
+          id: 'e-a-2',
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 11, 15),
+          nextTimeMemo: '直近メモ:\nボス前の装備確認',
+          now: DateTime(2026, 11, 15, 12, 0),
+        );
+        final latestNoMemo = AdventureEntry.create(
+          id: 'e-a-3',
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 11, 20),
+          comment: '今日は散歩だけ',
+          nextTimeMemo: null,
+          now: DateTime(2026, 11, 20, 12, 0),
+        );
+        final otherGameMemo = AdventureEntry.create(
+          id: 'e-b-1',
+          gameId: gameB.id,
+          playedOn: DateTime(2026, 12, 2),
+          nextTimeMemo: 'ゲームBのメモ（ゲームAに混入しない）',
+          now: DateTime(2026, 12, 2, 12, 0),
+        );
+        await entryRepo.saveEntry(olderMemo);
+        await entryRepo.saveEntry(midMemo);
+        await entryRepo.saveEntry(latestNoMemo);
+        await entryRepo.saveEntry(otherGameMemo);
+
+        // 最新記録はメモ未入力だが、直近の有効メモ（midMemo）を参照できる
+        final latestA = await entryRepo.getLatestEntryWithNextTimeMemo(
+          gameA.id,
+        );
+        expect(latestA, isNotNull);
+        expect(latestA!.id, midMemo.id);
+        expect(latestA.nextTimeMemo, '直近メモ:\nボス前の装備確認');
+
+        // 4. DR-TMGR-97-01 回帰: DBへ全角スペース・改行のみの文字列が直接混入しても次点の有効メモを取得
+        final db = await appDatabase.open();
+        await db.insert('adventure_entries', {
+          'id': 'e-a-whitespace-raw',
+          'game_id': gameA.id,
+          'played_on': '2026-11-25',
+          'comment': null,
+          'next_time_memo': '\u3000\n\u3000',
+          'created_at': DateTime(2026, 11, 25, 12, 0).millisecondsSinceEpoch,
+          'updated_at': DateTime(2026, 11, 25, 12, 0).millisecondsSinceEpoch,
+        });
+        final latestAfterRawWhitespace = await entryRepo
+            .getLatestEntryWithNextTimeMemo(gameA.id);
+        expect(latestAfterRawWhitespace, isNotNull);
+        expect(latestAfterRawWhitespace!.id, midMemo.id);
+
+        // 5. 日付修正で olderMemo を最新日付へ変更すると、直近次回メモが olderMemo に追従する
+        await entryRepo.updateEntryDate(
+          entryId: olderMemo.id,
+          playedOn: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 2, 10, 0),
+        );
+        final latestAfterDateUpdate = await entryRepo
+            .getLatestEntryWithNextTimeMemo(gameA.id);
+        expect(latestAfterDateUpdate, isNotNull);
+        expect(latestAfterDateUpdate!.id, olderMemo.id);
+        expect(latestAfterDateUpdate.nextTimeMemo, '古いメモ: 東の洞窟を探索');
+
+        // 6. 別ゲームには混入しない
+        final latestB = await entryRepo.getLatestEntryWithNextTimeMemo(
+          gameB.id,
+        );
+        expect(latestB?.id, otherGameMemo.id);
+        expect(
+          await entryRepo.getLatestEntryWithNextTimeMemo(gameEmpty.id),
+          isNull,
+        );
+      },
+    );
   });
 }

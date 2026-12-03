@@ -1,10 +1,11 @@
-# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正機能
+# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96）、TMGR-49 / TMGR-97（統合元 TMGR-99） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04・FR-M05
 <!-- trace: FR-M01: data-design -->
 <!-- trace: FR-M02: data-design -->
 <!-- trace: FR-M03: data-design -->
 <!-- trace: FR-M04: data-design -->
+<!-- trace: FR-M05: data-design -->
 
 ## 1. 永続化方針
 
@@ -133,12 +134,19 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
   - **冒険日の部分更新と時系列順序の一貫性（FR-M04）**:
     - 日付修正時は SQLite トランザクション内で `UPDATE adventure_entries SET played_on = ?, updated_at = ? WHERE id = ?` のみを実行する。`played_on` は ISO-8601 の `YYYY-MM-DD` 固定長文字列で保存されるため、既存の複合インデックス `idx_adventure_entries_game_played(game_id, played_on DESC, created_at DESC, id ASC)` による時系列順ソートがそのまま機能し、スキーマバージョン（v3）の変更は不要。
     - `comment`・`next_time_memo`・`created_at`・`game_id` および `media_assets` テーブル・アプリ管理コピー画像ファイルには一切変更を加えない。対象 `id` が存在しない場合（更新件数 0 件）は `StateError` をスローしてロールバックする。
+  - **次回プレイメモの任意保存・基本再開カード向け参照と非補完（FR-M05）**:
+    - `next_time_memo` カラムは既存の `TEXT NULL` をそのまま使用するため、スキーマバージョン（v3）の変更は不要であり、既存のゲーム・冒険記録・感想・添付画像・管理コピーを完全に保持する。
+    - 未入力または空白・改行・全角スペースのみの入力は `NULL` として保存し、架空の予定やダミー文字列を DB に書き込まない。本文がある場合は `\r\n` / `\r` を `\n` に統一した UTF-8 文字列を改行保持のまま保存・復元する。
+    - 基本再開カード向け直近次回メモ参照（`getLatestEntryWithNextTimeMemo(gameId)`）は、既存の複合インデックス `idx_adventure_entries_game_played(game_id, played_on DESC, created_at DESC, id ASC)` を用いて対象ゲームの `next_time_memo IS NOT NULL` レコードを時系列降順で走査し、最初に `hasNextTimeMemo`（`trim().isNotEmpty`）を満たす1件（および紐付く `media_assets`）を返す。該当レコードが0件の場合は `null` を返し、別ゲームのメモ混入や架空予定の補完を行わない。
 <!-- trace: AC-TMGR-46-3: data-design -->
 <!-- trace: AC-TMGR-45-3: data-design -->
 <!-- trace: AC-TMGR-47-3: data-design -->
 <!-- trace: AC-TMGR-48-1: data-design -->
 <!-- trace: AC-TMGR-48-2: data-design -->
 <!-- trace: AC-TMGR-48-3: data-design -->
+<!-- trace: AC-TMGR-49-1: data-design -->
+<!-- trace: AC-TMGR-49-2: data-design -->
+<!-- trace: AC-TMGR-49-3: data-design -->
 
 ## 6. 変更履歴
 
@@ -148,3 +156,4 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
 | 2026-12-01 | TMGR-94  | TBL-03 `media_assets` 定義、DB v2→v3 移行、FILE-02 管理コピー・マジックバイト/容量/パス検証・部分失敗補償・段階的削除連携を追加 |
 | 2026-12-01 | TMGR-93  | FR-M03 / TMGR-47 対応（`comment` カラムの NULL 許容・改行コード統一正規化・スキーマ非破壊維持を明記） |
 | 2026-12-02 | TMGR-95  | FR-M04 / TMGR-48 対応（`played_on`/`updated_at` 部分更新・既存複合インデックスによる時系列ソート・スキーマ非破壊維持と添付画像/本文保全を明記） |
+| 2026-12-02 | TMGR-97  | FR-M05 / TMGR-49 対応（`next_time_memo` の NULL 許容・改行保持・スキーマ非破壊維持・基本再開カード向け直近次回メモ参照クエリと未登録時 `null` 返却を明記） |

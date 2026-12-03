@@ -70,6 +70,32 @@ class LocalAdventureEntryRepository
   }
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) async {
+    final db = await _db;
+    final entryRows = await db.query(
+      'adventure_entries',
+      where: 'game_id = ? AND next_time_memo IS NOT NULL',
+      whereArgs: [gameId],
+      orderBy: 'played_on DESC, created_at DESC, id ASC',
+    );
+    for (final row in entryRows) {
+      final candidate = AdventureEntry.fromMap(row);
+      if (!candidate.hasNextTimeMemo) {
+        continue;
+      }
+      final mediaRows = await db.query(
+        'media_assets',
+        where: 'entry_id = ?',
+        whereArgs: [candidate.id],
+        orderBy: 'sort_order ASC, id ASC',
+      );
+      final mediaAssets = mediaRows.map(MediaAsset.fromMap).toList();
+      return candidate.copyWith(mediaAssets: mediaAssets);
+    }
+    return null;
+  }
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) async {
     final db = await _db;
     await db.transaction((transaction) async {

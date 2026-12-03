@@ -13,7 +13,7 @@
 - ゲームライブラリ
   - [ゲームの手動登録・プラットフォーム・プレイ状態管理・一覧検索・編集削除](game-library/manual-registration/README.md)（FR-G01〜FR-G05・TMGR-40〜44・TMGR-79〜89）
 - 冒険記録
-  - [ゲーム別冒険記録の作成・画像追加・感想入力](adventure-record/entry-creation/README.md)（FR-M01〜FR-M03・TMGR-45〜47・TMGR-88・TMGR-93・TMGR-94・統合元 TMGR-90〜92）
+  - [ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力](adventure-record/entry-creation/README.md)（FR-M01〜FR-M05・TMGR-45〜49・TMGR-88・TMGR-93〜95・TMGR-97・統合元 TMGR-90〜92・TMGR-96・TMGR-99）
 
 ## AI開発基盤（AEP）
 

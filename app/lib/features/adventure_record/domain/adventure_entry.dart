@@ -110,6 +110,10 @@ class AdventureEntry {
     return '$y/$m/$d';
   }
 
+  /// 有効な次回プレイメモが登録されているか判定する（未入力・空白のみは false）
+  bool get hasNextTimeMemo =>
+      nextTimeMemo != null && nextTimeMemo!.trim().isNotEmpty;
+
   /// ISO-8601 日付文字列（YYYY-MM-DD）からローカル日付へ復元する
   static DateTime parseIsoDate(String value) {
     final trimmed = value.trim();

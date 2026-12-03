@@ -29,6 +29,10 @@ class _FaultInjectableAdventureEntryRepository
   }
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) =>
+      _inner.getLatestEntryWithNextTimeMemo(gameId);
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) {
     if (failOnSave) {
       return Future<void>.error(Exception('模擬保存エラー'));
