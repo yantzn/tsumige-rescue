@@ -1,4 +1,5 @@
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
+import 'package:app/features/adventure_record/domain/media_asset.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -213,5 +214,129 @@ void main() {
       expect(restored.nextTimeMemo, '\u3000\n ');
       expect(restored.hasNextTimeMemo, isFalse);
     });
+
+    test(
+      'UT-M20: copyWithUpdate の不変項目保持・任意項目更新/空欄クリアと MediaAsset.copyWith',
+      () {
+        final createdAt = DateTime(2026, 12, 1, 10, 0);
+        final updatedAt = DateTime(2026, 12, 8, 15, 30);
+        final asset1 = MediaAsset.create(
+          id: 'm-1',
+          entryId: 'e-edit-1',
+          originalPath: 'media/original/m-1.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 128,
+          sortOrder: 0,
+          now: createdAt,
+        );
+        final asset2 = MediaAsset.create(
+          id: 'm-2',
+          entryId: 'e-edit-1',
+          originalPath: 'media/original/m-2.jpg',
+          mimeType: 'image/jpeg',
+          fileSizeBytes: 256,
+          sortOrder: 1,
+          now: createdAt,
+        );
+
+        final reordered = asset2.copyWith(sortOrder: 0);
+        expect(reordered.id, asset2.id);
+        expect(reordered.sortOrder, 0);
+        expect(() => asset2.copyWith(sortOrder: -1), throwsArgumentError);
+
+        final original = AdventureEntry.create(
+          id: 'e-edit-1',
+          gameId: 'g-1',
+          playedOn: DateTime(2026, 12, 1),
+          comment: '元の感想',
+          nextTimeMemo: '元の次回メモ',
+          mediaAssets: [asset1, asset2],
+          now: createdAt,
+        );
+
+        final edited = original.copyWithUpdate(
+          playedOn: DateTime(2026, 12, 5, 22, 15),
+          comment: '更新後の感想\r\n2行目',
+          nextTimeMemo: '   \n\u3000',
+          mediaAssets: [reordered],
+          now: updatedAt,
+        );
+
+        expect(edited.id, original.id);
+        expect(edited.gameId, original.gameId);
+        expect(edited.createdAt, original.createdAt);
+        expect(edited.playedOn, DateTime(2026, 12, 5));
+        expect(edited.comment, '更新後の感想\n2行目');
+        expect(edited.nextTimeMemo, isNull);
+        expect(edited.hasNextTimeMemo, isFalse);
+        expect(edited.mediaAssets, [reordered]);
+        expect(
+          edited.updatedAt,
+          DateTime.fromMillisecondsSinceEpoch(updatedAt.millisecondsSinceEpoch),
+        );
+      },
+    );
+
+    test(
+      'UT-M20: copyWithUpdate の不変項目保持・任意項目更新/空欄クリアと MediaAsset.copyWith',
+      () {
+        final createdAt = DateTime(2026, 12, 1, 10, 0);
+        final updatedAt = DateTime(2026, 12, 8, 15, 30);
+        final asset1 = MediaAsset.create(
+          id: 'm-1',
+          entryId: 'e-edit-1',
+          originalPath: 'media/original/m-1.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 128,
+          sortOrder: 0,
+          now: createdAt,
+        );
+        final asset2 = MediaAsset.create(
+          id: 'm-2',
+          entryId: 'e-edit-1',
+          originalPath: 'media/original/m-2.jpg',
+          mimeType: 'image/jpeg',
+          fileSizeBytes: 256,
+          sortOrder: 1,
+          now: createdAt,
+        );
+
+        final reordered = asset2.copyWith(sortOrder: 0);
+        expect(reordered.id, asset2.id);
+        expect(reordered.sortOrder, 0);
+        expect(() => asset2.copyWith(sortOrder: -1), throwsArgumentError);
+
+        final original = AdventureEntry.create(
+          id: 'e-edit-1',
+          gameId: 'g-1',
+          playedOn: DateTime(2026, 12, 1),
+          comment: '元の感想',
+          nextTimeMemo: '元の次回メモ',
+          mediaAssets: [asset1, asset2],
+          now: createdAt,
+        );
+
+        final edited = original.copyWithUpdate(
+          playedOn: DateTime(2026, 12, 5, 22, 15),
+          comment: '更新後の感想\r\n2行目',
+          nextTimeMemo: '   \n\u3000',
+          mediaAssets: [reordered],
+          now: updatedAt,
+        );
+
+        expect(edited.id, original.id);
+        expect(edited.gameId, original.gameId);
+        expect(edited.createdAt, original.createdAt);
+        expect(edited.playedOn, DateTime(2026, 12, 5));
+        expect(edited.comment, '更新後の感想\n2行目');
+        expect(edited.nextTimeMemo, isNull);
+        expect(edited.hasNextTimeMemo, isFalse);
+        expect(edited.mediaAssets, [reordered]);
+        expect(
+          edited.updatedAt,
+          DateTime.fromMillisecondsSinceEpoch(updatedAt.millisecondsSinceEpoch),
+        );
+      },
+    );
   });
 }

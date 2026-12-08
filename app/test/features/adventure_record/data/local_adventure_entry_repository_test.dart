@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:app/app/database/app_database.dart';
 import 'package:app/features/adventure_record/data/local_adventure_entry_repository.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
+import 'package:app/features/adventure_record/domain/media_asset.dart';
 import 'package:app/features/game_library/data/local_game_repository.dart';
 import 'package:app/features/game_library/domain/game.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -451,5 +452,157 @@ void main() {
         );
       },
     );
+
+    test('UT-M21: SQLite 編集更新・単一記録削除・未存在ID・他記録保護・次回メモ参照追従', () async {
+      final gameA = Game.create(id: 'game-edit-a', title: '編集削除対象ゲーム');
+      final gameB = Game.create(id: 'game-edit-b', title: '保護対象ゲームB');
+      await gameRepo.saveGame(gameA);
+      await gameRepo.saveGame(gameB);
+
+      final asset1 = MediaAsset.create(
+        id: 'm-edit-1',
+        entryId: 'e-edit-a1',
+        originalPath: 'media/original/m-edit-1.png',
+        mimeType: 'image/png',
+        fileSizeBytes: 100,
+        sortOrder: 0,
+      );
+      final asset2 = MediaAsset.create(
+        id: 'm-edit-2',
+        entryId: 'e-edit-a1',
+        originalPath: 'media/original/m-edit-2.jpg',
+        mimeType: 'image/jpeg',
+        fileSizeBytes: 200,
+        sortOrder: 1,
+      );
+      final entryA1 = AdventureEntry.create(
+        id: 'e-edit-a1',
+        gameId: gameA.id,
+        playedOn: DateTime(2026, 12, 1),
+        comment: '初期感想',
+        nextTimeMemo: '初期次回メモ',
+        mediaAssets: [asset1, asset2],
+        now: DateTime(2026, 12, 1, 10, 0),
+      );
+      final entryA2 = AdventureEntry.create(
+        id: 'e-edit-a2',
+        gameId: gameA.id,
+        playedOn: DateTime(2026, 11, 20),
+        comment: '別記録A2',
+        nextTimeMemo: '過去記録の次回メモ',
+        now: DateTime(2026, 11, 20, 10, 0),
+      );
+      final entryB1 = AdventureEntry.create(
+        id: 'e-edit-b1',
+        gameId: gameB.id,
+        playedOn: DateTime(2026, 12, 2),
+        comment: '別ゲームBの記録',
+        nextTimeMemo: '別ゲームBの次回メモ',
+        now: DateTime(2026, 12, 2, 10, 0),
+      );
+      await entryRepo.saveEntry(entryA1);
+      await entryRepo.saveEntry(entryA2);
+      await entryRepo.saveEntry(entryB1);
+
+      // 1. 編集更新: asset1 を外し、asset2 を sortOrder=0 に再採番し asset3 を追加
+      final asset3 = MediaAsset.create(
+        id: 'm-edit-3',
+        entryId: entryA1.id,
+        originalPath: 'media/original/m-edit-3.webp',
+        mimeType: 'image/webp',
+        fileSizeBytes: 300,
+        sortOrder: 1,
+      );
+      final updatedA1 = entryA1.copyWithUpdate(
+        playedOn: DateTime(2026, 12, 5),
+        comment: '編集後の感想\n2行目',
+        nextTimeMemo: '編集後の次回メモ',
+        mediaAssets: [asset2.copyWith(sortOrder: 0), asset3],
+        now: DateTime(2026, 12, 8, 12, 0),
+      );
+      await entryRepo.updateEntry(updatedA1);
+
+      final afterEdit = await entryRepo.getEntriesByGameId(gameA.id);
+      expect(afterEdit.length, 2);
+      expect(afterEdit.first.id, entryA1.id);
+      expect(afterEdit.first.playedOn, DateTime(2026, 12, 5));
+      expect(afterEdit.first.comment, '編集後の感想\n2行目');
+      expect(afterEdit.first.nextTimeMemo, '編集後の次回メモ');
+      expect(afterEdit.first.mediaAssets.map((m) => m.id).toList(), [
+        'm-edit-2',
+        'm-edit-3',
+      ]);
+      expect(afterEdit.first.mediaAssets.map((m) => m.sortOrder).toList(), [
+        0,
+        1,
+      ]);
+
+      // 基本再開カード参照IF（CR-M05-01 含め mediaAssets 順序も検証）
+      final latestMemo = await entryRepo.getLatestEntryWithNextTimeMemo(
+        gameA.id,
+      );
+      expect(latestMemo?.id, entryA1.id);
+      expect(latestMemo?.nextTimeMemo, '編集後の次回メモ');
+      expect(latestMemo?.mediaAssets.map((m) => m.id).toList(), [
+        'm-edit-2',
+        'm-edit-3',
+      ]);
+
+      // 2. 次回メモを空欄クリアして更新すると、過去記録 entryA2 のメモへ追従する
+      final clearedMemoA1 = updatedA1.copyWithUpdate(
+        playedOn: DateTime(2026, 12, 5),
+        comment: 'メモをクリアした感想',
+        nextTimeMemo: null,
+        mediaAssets: updatedA1.mediaAssets,
+        now: DateTime(2026, 12, 8, 12, 5),
+      );
+      await entryRepo.updateEntry(clearedMemoA1);
+      final afterClear = await entryRepo.getLatestEntryWithNextTimeMemo(
+        gameA.id,
+      );
+      expect(afterClear?.id, entryA2.id);
+      expect(afterClear?.nextTimeMemo, '過去記録の次回メモ');
+
+      // 3. 未存在IDおよびクロスゲーム（別gameId）への updateEntry / deleteEntry は StateError（SEC-M06-02）
+      final missingEntry = AdventureEntry.create(
+        id: 'missing-id',
+        gameId: gameA.id,
+        playedOn: DateTime(2026, 12, 8),
+      );
+      await expectLater(entryRepo.updateEntry(missingEntry), throwsStateError);
+      await expectLater(
+        entryRepo.deleteEntry(gameId: gameA.id, entryId: 'missing-id'),
+        throwsStateError,
+      );
+      final crossGameTamper = AdventureEntry(
+        id: entryA1.id,
+        gameId: gameB.id,
+        playedOn: DateTime(2026, 12, 8),
+        comment: '不正書き換え',
+        mediaAssets: const [],
+        createdAt: entryA1.createdAt,
+        updatedAt: DateTime(2026, 12, 8, 12, 10),
+      );
+      await expectLater(
+        entryRepo.updateEntry(crossGameTamper),
+        throwsStateError,
+      );
+      await expectLater(
+        entryRepo.deleteEntry(gameId: gameB.id, entryId: entryA1.id),
+        throwsStateError,
+      );
+      final intactA1 = (await entryRepo.getEntriesByGameId(
+        gameA.id,
+      )).firstWhere((e) => e.id == entryA1.id);
+      expect(intactA1.comment, 'メモをクリアした感想');
+      expect(intactA1.mediaAssets.length, 2);
+
+      // 4. 単一記録削除: entryA2 のみ削除すると entryA1 と gameB の記録は維持され、次回メモは null
+      await entryRepo.deleteEntry(gameId: gameA.id, entryId: entryA2.id);
+      final afterDeleteA2 = await entryRepo.getEntriesByGameId(gameA.id);
+      expect(afterDeleteA2.map((e) => e.id).toList(), [entryA1.id]);
+      expect(await entryRepo.getLatestEntryWithNextTimeMemo(gameA.id), isNull);
+      expect(await entryRepo.getEntriesByGameId(gameB.id), [entryB1]);
+    });
   });
 }
