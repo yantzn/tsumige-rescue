@@ -5,6 +5,10 @@ abstract class AdventureEntryRepository {
   /// 指定ゲームに紐付く冒険記録を冒険日降順・作成日時降順で取得する
   Future<List<AdventureEntry>> getEntriesByGameId(String gameId);
 
+  /// 基本再開カード参照用: 指定ゲームで有効な次回プレイメモを持つ直近の冒険記録を取得する。
+  /// 未登録（記録0件または全記録でメモ未入力）の場合は null を返し、架空の予定を補完しない。
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId);
+
   /// 対象ゲームに紐付く冒険記録を新規保存する
   Future<void> saveEntry(AdventureEntry entry);
 

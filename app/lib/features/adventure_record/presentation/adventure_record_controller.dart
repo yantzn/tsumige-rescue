@@ -32,6 +32,21 @@ class AdventureRecordController extends ChangeNotifier {
     return list == null ? const [] : List<AdventureEntry>.unmodifiable(list);
   }
 
+  /// 基本再開カード参照用: 指定ゲームのキャッシュ済み冒険記録から
+  /// 有効な次回プレイメモを持つ直近の記録を返す。未登録時は null を返す。
+  AdventureEntry? latestNextTimeMemoEntryForGame(String gameId) {
+    final list = _entriesByGameId[gameId];
+    if (list == null) {
+      return null;
+    }
+    for (final entry in list) {
+      if (entry.hasNextTimeMemo) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   bool isLoadingGame(String gameId) => _loadingGameIds.contains(gameId);
 
   String? loadErrorForGame(String gameId) => _loadErrorsByGameId[gameId];

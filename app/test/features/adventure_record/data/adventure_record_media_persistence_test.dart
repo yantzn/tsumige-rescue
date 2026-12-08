@@ -95,6 +95,10 @@ class _FailingSaveAdventureRepository implements AdventureEntryRepository {
       const [];
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) async =>
+      null;
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) async {
     throw Exception('db write failure');
   }

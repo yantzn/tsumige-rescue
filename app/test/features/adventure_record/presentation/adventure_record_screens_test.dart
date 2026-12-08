@@ -68,6 +68,17 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
   }
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) async {
+    final entries = await getEntriesByGameId(gameId);
+    for (final entry in entries) {
+      if (entry.hasNextTimeMemo) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) async {
     if (failOnSaveMissingGame) {
       throw StateError('missing game');
@@ -691,5 +702,156 @@ void main() {
         );
       },
     );
+
+    test(
+      'UT-M19 (Controller): latestNextTimeMemoEntryForGame が直近有効メモを返し未登録時は null・日付修正に追従する',
+      () async {
+        final repo = _InMemoryAdventureEntryRepository();
+        final ctrl = AdventureRecordController(repository: repo);
+
+        // 未登録ゲームは null
+        expect(ctrl.latestNextTimeMemoEntryForGame('game-1'), isNull);
+
+        // メモ未入力のみの記録でも null
+        await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 20),
+          comment: 'メモなし記録',
+          nextTimeMemo: '   \n\u3000',
+        );
+        expect(ctrl.latestNextTimeMemoEntryForGame('game-1'), isNull);
+
+        // 過去日にメモあり記録を登録すると参照対象になる
+        final memoEntry = await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 10),
+          nextTimeMemo: '過去日の次回メモ',
+        );
+        expect(
+          ctrl.latestNextTimeMemoEntryForGame('game-1')?.id,
+          memoEntry!.id,
+        );
+
+        // より新しい日付のメモあり記録を登録するとそちらが直近になる
+        final newerMemoEntry = await ctrl.createEntry(
+          gameId: 'game-1',
+          playedOn: DateTime(2026, 11, 18),
+          nextTimeMemo: '新しい次回メモ',
+        );
+        expect(
+          ctrl.latestNextTimeMemoEntryForGame('game-1')?.id,
+          newerMemoEntry!.id,
+        );
+
+        // 日付修正で memoEntry を最新日付にすると追従する
+        await ctrl.updateEntryDate(
+          gameId: 'game-1',
+          entryId: memoEntry.id,
+          playedOn: DateTime(2026, 12, 1),
+        );
+        expect(ctrl.latestNextTimeMemoEntryForGame('game-1')?.id, memoEntry.id);
+      },
+    );
+
+    testWidgets('WT-M13: SC-06 次回プレイメモの任意案内・複数行改行保持保存と SC-05 再表示・未入力時非表示', (
+      tester,
+    ) async {
+      final entryRepo = _InMemoryAdventureEntryRepository();
+      final adventureCtrl = AdventureRecordController(repository: entryRepo);
+      final game = Game.create(id: 'game-memo-wt', title: '次回メモ検証ゲーム');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            adventureRecordController: adventureCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. SC-06 を開き、次回プレイメモ欄の非公開表記・任意案内・multiline/newline を確認
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('次回プレイメモ（任意・非公開）'), findsOneWidget);
+      expect(find.text('空欄のままでも保存できます。次回再開するときの目安になります。'), findsOneWidget);
+
+      final memoField = tester.widget<TextField>(
+        find.byKey(const Key('adventure_next_memo_field')),
+      );
+      expect(memoField.keyboardType, TextInputType.multiline);
+      expect(memoField.textInputAction, TextInputAction.newline);
+
+      // 複数行の次回メモを入力して保存
+      const savedMemo = '1. 王都の鍛冶屋で剣を強化\n\n2. 北の遺跡の封印を解く';
+      await tester.enterText(
+        find.byKey(const Key('adventure_next_memo_field')),
+        savedMemo,
+      );
+      final saveBtn = find.byKey(const Key('adventure_save_button'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      final firstEntry = adventureCtrl.entriesForGame(game.id).first;
+      expect(
+        find.byKey(Key('adventure_entry_next_memo_section_${firstEntry.id}')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(Key('adventure_entry_next_memo_${firstEntry.id}')),
+            )
+            .data,
+        savedMemo,
+      );
+      expect(
+        adventureCtrl.latestNextTimeMemoEntryForGame(game.id)?.nextTimeMemo,
+        savedMemo,
+      );
+
+      // 2. 次回メモを空白のみで保存してもエラーにならず、該当カードにメモ欄や架空の予定を表示しない
+      await tester.tap(
+        find.byKey(const Key('game_detail_add_adventure_button')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '次回メモ未入力の記録',
+      );
+      await tester.enterText(
+        find.byKey(const Key('adventure_next_memo_field')),
+        '   \n\u3000',
+      );
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      final entries = adventureCtrl.entriesForGame(game.id);
+      expect(entries.length, 2);
+      final blankMemoEntry = entries.firstWhere((e) => e.id != firstEntry.id);
+      expect(blankMemoEntry.nextTimeMemo, isNull);
+      expect(
+        find.byKey(
+          Key('adventure_entry_next_memo_section_${blankMemoEntry.id}'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(Key('adventure_entry_next_memo_${blankMemoEntry.id}')),
+        findsNothing,
+      );
+      // 既存のメモ付き記録は保持されたまま
+      expect(
+        find.byKey(Key('adventure_entry_next_memo_section_${firstEntry.id}')),
+        findsOneWidget,
+      );
+    });
   });
 }

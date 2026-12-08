@@ -727,8 +727,7 @@ class _AdventureEntryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasComment =
         entry.comment != null && entry.comment!.trim().isNotEmpty;
-    final hasNextMemo =
-        entry.nextTimeMemo != null && entry.nextTimeMemo!.trim().isNotEmpty;
+    final hasNextMemo = entry.hasNextTimeMemo;
     final hasMedia = entry.mediaAssets.isNotEmpty;
 
     return Container(
@@ -834,6 +833,7 @@ class _AdventureEntryCard extends StatelessWidget {
           if (hasNextMemo) ...[
             const SizedBox(height: 10),
             Container(
+              key: Key('adventure_entry_next_memo_section_${entry.id}'),
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
@@ -854,6 +854,7 @@ class _AdventureEntryCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     entry.nextTimeMemo!,
+                    key: Key('adventure_entry_next_memo_${entry.id}'),
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.5,

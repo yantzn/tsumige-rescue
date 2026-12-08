@@ -117,6 +117,10 @@ class _FaultInjectableDateRepository implements AdventureEntryRepository {
       _inner.getEntriesByGameId(gameId);
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) =>
+      _inner.getLatestEntryWithNextTimeMemo(gameId);
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) => _inner.saveEntry(entry);
 
   @override

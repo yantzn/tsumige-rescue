@@ -116,6 +116,10 @@ class _FailingSaveRepository implements AdventureEntryRepository {
       _inner.getEntriesByGameId(gameId);
 
   @override
+  Future<AdventureEntry?> getLatestEntryWithNextTimeMemo(String gameId) =>
+      _inner.getLatestEntryWithNextTimeMemo(gameId);
+
+  @override
   Future<void> saveEntry(AdventureEntry entry) async {
     if (failNextSave) {
       failNextSave = false;

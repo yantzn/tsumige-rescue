@@ -173,5 +173,45 @@ void main() {
       );
       expect(AdventureEntry.fromMap(updated.toMap()), updated);
     });
+
+    test('UT-M18: 次回メモの改行コード統一・空白正規化・hasNextTimeMemo判定とfromMap非改変', () {
+      const multilineMemo =
+          '  1行目: 北の塔の鍵を取りに行く\r\n\r\n2行目: 回復アイテム補充\r  ・ポーションx5';
+      const expectedMemo = '  1行目: 北の塔の鍵を取りに行く\n\n2行目: 回復アイテム補充\n  ・ポーションx5';
+
+      final withMemo = AdventureEntry.create(
+        id: 'e-memo-1',
+        gameId: 'g-1',
+        playedOn: DateTime(2026, 12, 2),
+        nextTimeMemo: multilineMemo,
+      );
+      expect(withMemo.nextTimeMemo, expectedMemo);
+      expect(withMemo.hasNextTimeMemo, isTrue);
+
+      for (final blank in [null, '', '   ', '\t\r\n  ', '\u3000\n\u3000']) {
+        final withoutMemo = AdventureEntry.create(
+          id: 'e-memo-blank',
+          gameId: 'g-1',
+          playedOn: DateTime(2026, 12, 2),
+          nextTimeMemo: blank,
+        );
+        expect(withoutMemo.nextTimeMemo, isNull);
+        expect(withoutMemo.hasNextTimeMemo, isFalse);
+      }
+
+      // DB直接読込（fromMap）で万一空白のみの文字列が来ても既存文字列を改変せず hasNextTimeMemo は false
+      final rawBlankMap = {
+        'id': 'e-raw-blank',
+        'game_id': 'g-1',
+        'played_on': '2026-12-02',
+        'comment': null,
+        'next_time_memo': '\u3000\n ',
+        'created_at': DateTime(2026, 12, 2, 10, 0).millisecondsSinceEpoch,
+        'updated_at': DateTime(2026, 12, 2, 10, 0).millisecondsSinceEpoch,
+      };
+      final restored = AdventureEntry.fromMap(rawBlankMap);
+      expect(restored.nextTimeMemo, '\u3000\n ');
+      expect(restored.hasNextTimeMemo, isFalse);
+    });
   });
 }
