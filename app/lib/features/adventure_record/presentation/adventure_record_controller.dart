@@ -25,7 +25,9 @@ class AdventureRecordController extends ChangeNotifier {
   final Set<String> _loadingGameIds = {};
   final Map<String, String?> _loadErrorsByGameId = {};
   bool _isSaving = false;
+  bool _isDeleting = false;
   String? _saveErrorMessage;
+  String? _deleteErrorMessage;
 
   List<AdventureEntry> entriesForGame(String gameId) {
     final list = _entriesByGameId[gameId];
@@ -53,7 +55,13 @@ class AdventureRecordController extends ChangeNotifier {
 
   bool get isSaving => _isSaving;
 
+  bool get isDeleting => _isDeleting;
+
+  bool get isBusy => _isSaving || _isDeleting;
+
   String? get saveErrorMessage => _saveErrorMessage;
+
+  String? get deleteErrorMessage => _deleteErrorMessage;
 
   bool get supportsImageSelection =>
       _imagePicker != null && _mediaStorageService != null;
@@ -140,7 +148,7 @@ class AdventureRecordController extends ChangeNotifier {
     String? nextTimeMemo,
     List<SelectedImageCandidate> selectedImages = const [],
   }) async {
-    if (_isSaving) {
+    if (isBusy) {
       return null;
     }
 
@@ -223,6 +231,200 @@ class AdventureRecordController extends ChangeNotifier {
     }
   }
 
+  /// 既存の冒険記録（日付・感想・次回メモ・写真の追加/削除）を更新する。
+  /// コピー失敗または DB 更新失敗時は今回新規コピー分のみ補償削除し、
+  /// 外す予定だった既存管理コピー・既存 DB・端末元画像をすべて保護する。
+  Future<AdventureEntry?> updateEntry({
+    required AdventureEntry originalEntry,
+    required DateTime playedOn,
+    String? comment,
+    String? nextTimeMemo,
+    required List<MediaAsset> keptExistingAssets,
+    List<SelectedImageCandidate> newlySelectedImages = const [],
+  }) async {
+    if (isBusy) {
+      return null;
+    }
+
+    if (newlySelectedImages.isNotEmpty && _mediaStorageService == null) {
+      _saveErrorMessage = '画像の保存機能が利用できないため更新できませんでした';
+      notifyListeners();
+      return null;
+    }
+
+    _isSaving = true;
+    _saveErrorMessage = null;
+    notifyListeners();
+
+    const uuid = Uuid();
+    final createdRelativePaths = <String>[];
+    AdventureEntry? committedEntry;
+
+    try {
+      final renumberedExisting = <MediaAsset>[];
+      for (var i = 0; i < keptExistingAssets.length; i++) {
+        final existing = keptExistingAssets[i];
+        if (existing.entryId != originalEntry.id) {
+          throw ArgumentError('画像の紐付け先冒険記録IDが一致しません');
+        }
+        renumberedExisting.add(existing.copyWith(sortOrder: i));
+      }
+
+      final newlyImported = <MediaAsset>[];
+      if (newlySelectedImages.isNotEmpty) {
+        final storage = _mediaStorageService!;
+        for (var i = 0; i < newlySelectedImages.length; i++) {
+          final candidate = newlySelectedImages[i];
+          final asset = await storage.importImage(
+            mediaId: uuid.v4(),
+            entryId: originalEntry.id,
+            sourcePath: candidate.sourcePath,
+            sortOrder: renumberedExisting.length + i,
+          );
+          createdRelativePaths.add(asset.originalPath);
+          newlyImported.add(asset);
+        }
+      }
+
+      final updatedEntry = originalEntry.copyWithUpdate(
+        playedOn: playedOn,
+        comment: comment,
+        nextTimeMemo: nextTimeMemo,
+        mediaAssets: [...renumberedExisting, ...newlyImported],
+      );
+      await _repository.updateEntry(updatedEntry);
+      committedEntry = updatedEntry;
+    } on MediaStorageException catch (error) {
+      await _rollbackCreatedFiles(createdRelativePaths);
+      _saveErrorMessage = error.userMessage;
+    } on StateError {
+      await _rollbackCreatedFiles(createdRelativePaths);
+      _saveErrorMessage = '対象の冒険記録が見つからないため更新できませんでした';
+    } on ArgumentError {
+      await _rollbackCreatedFiles(createdRelativePaths);
+      _saveErrorMessage = '冒険記録の更新内容が不正です';
+    } catch (_) {
+      await _rollbackCreatedFiles(createdRelativePaths);
+      _saveErrorMessage = '冒険記録の更新に失敗しました';
+    }
+
+    if (committedEntry == null) {
+      _isSaving = false;
+      notifyListeners();
+      return null;
+    }
+
+    // DB コミット成功後にのみ、外された既存画像の管理コピーを独立 try/catch で削除
+    final keptPaths = <String>{};
+    for (final asset in keptExistingAssets) {
+      keptPaths.add(asset.originalPath);
+      if (asset.thumbnailPath != null && asset.thumbnailPath!.isNotEmpty) {
+        keptPaths.add(asset.thumbnailPath!);
+      }
+    }
+    final removedPaths = <String>[];
+    for (final asset in originalEntry.mediaAssets) {
+      if (!keptPaths.contains(asset.originalPath)) {
+        removedPaths.add(asset.originalPath);
+      }
+      final thumb = asset.thumbnailPath;
+      if (thumb != null && thumb.isNotEmpty && !keptPaths.contains(thumb)) {
+        removedPaths.add(thumb);
+      }
+    }
+    if (removedPaths.isNotEmpty) {
+      try {
+        await _mediaStorageService?.deleteManagedFiles(removedPaths);
+      } catch (_) {
+        // コミット済みの更新成功を維持し、旧コピー削除例外で新規コピーをロールバックしない
+      }
+    }
+
+    // 一覧再取得も独立 try/catch で実行（失敗時は対象要素を差し替えてソート）
+    final gameId = originalEntry.gameId;
+    try {
+      final refreshed = await _repository.getEntriesByGameId(gameId);
+      _entriesByGameId[gameId] = refreshed;
+      _loadErrorsByGameId[gameId] = null;
+    } catch (_) {
+      final current = List<AdventureEntry>.from(
+        _entriesByGameId[gameId] ?? const [],
+      );
+      var replaced = false;
+      for (var i = 0; i < current.length; i++) {
+        if (current[i].id == committedEntry.id) {
+          current[i] = committedEntry;
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        current.add(committedEntry);
+      }
+      current.sort(_compareEntries);
+      _entriesByGameId[gameId] = current;
+      _loadErrorsByGameId[gameId] = '冒険記録の取得に失敗しました';
+    }
+
+    _isSaving = false;
+    notifyListeners();
+    return committedEntry;
+  }
+
+  /// 指定した単一の冒険記録を削除する（失敗時は既存キャッシュと他記録を保護する）
+  Future<bool> deleteEntry({
+    required String gameId,
+    required String entryId,
+  }) async {
+    if (isBusy) {
+      return false;
+    }
+
+    final trimmedGameId = gameId.trim();
+    final trimmedEntryId = entryId.trim();
+    if (trimmedGameId.isEmpty || trimmedEntryId.isEmpty) {
+      _deleteErrorMessage = '対象の冒険記録が指定されていません';
+      notifyListeners();
+      return false;
+    }
+
+    _isDeleting = true;
+    _deleteErrorMessage = null;
+    notifyListeners();
+
+    try {
+      await _repository.deleteEntry(
+        gameId: trimmedGameId,
+        entryId: trimmedEntryId,
+      );
+
+      try {
+        final refreshed = await _repository.getEntriesByGameId(trimmedGameId);
+        _entriesByGameId[trimmedGameId] = refreshed;
+        _loadErrorsByGameId[trimmedGameId] = null;
+      } catch (_) {
+        final current = List<AdventureEntry>.from(
+          _entriesByGameId[trimmedGameId] ?? const [],
+        )..removeWhere((entry) => entry.id == trimmedEntryId);
+        _entriesByGameId[trimmedGameId] = current;
+        _loadErrorsByGameId[trimmedGameId] = '冒険記録の取得に失敗しました';
+      }
+      return true;
+    } on StateError {
+      _deleteErrorMessage = '対象の冒険記録が見つかりませんでした';
+      return false;
+    } on ArgumentError {
+      _deleteErrorMessage = '対象の冒険記録が指定されていません';
+      return false;
+    } catch (_) {
+      _deleteErrorMessage = '冒険記録の削除に失敗しました';
+      return false;
+    } finally {
+      _isDeleting = false;
+      notifyListeners();
+    }
+  }
+
   /// 既存の冒険記録の冒険日のみを修正し、一覧の時系列順と表示を更新する。
   /// 感想・次回メモ・添付画像・作成日時・他記録は変更せず、失敗時は既存状態を保持する。
   Future<AdventureEntry?> updateEntryDate({
@@ -230,7 +432,7 @@ class AdventureRecordController extends ChangeNotifier {
     required String entryId,
     required DateTime playedOn,
   }) async {
-    if (_isSaving) {
+    if (isBusy) {
       return null;
     }
 

@@ -88,6 +88,30 @@ class AdventureEntry {
     );
   }
 
+  /// 編集内容で更新したコピーを返す（id・gameId・createdAt は不変、任意項目は改行保持正規化・空欄クリア）
+  AdventureEntry copyWithUpdate({
+    required DateTime playedOn,
+    String? comment,
+    String? nextTimeMemo,
+    required List<MediaAsset> mediaAssets,
+    DateTime? now,
+  }) {
+    final rawTimestamp = now ?? DateTime.now();
+    final timestamp = DateTime.fromMillisecondsSinceEpoch(
+      rawTimestamp.millisecondsSinceEpoch,
+    );
+    return AdventureEntry(
+      id: id,
+      gameId: gameId,
+      playedOn: normalizeDate(playedOn),
+      comment: _normalizeOptionalMultiline(comment),
+      nextTimeMemo: _normalizeOptionalMultiline(nextTimeMemo),
+      mediaAssets: mediaAssets,
+      createdAt: createdAt,
+      updatedAt: timestamp,
+    );
+  }
+
   /// 時刻を切り落としたローカル日付へ正規化する
   static DateTime normalizeDate(DateTime date) {
     return DateTime(date.year, date.month, date.day);

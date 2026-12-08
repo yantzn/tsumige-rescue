@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:app/app/theme/antique_book_theme.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry_repository.dart';
+import 'package:app/features/adventure_record/domain/adventure_image_picker.dart';
+import 'package:app/features/adventure_record/domain/media_asset.dart';
+import 'package:app/features/adventure_record/domain/media_storage_service.dart';
 import 'package:app/features/adventure_record/presentation/adventure_entry_form_screen.dart';
 import 'package:app/features/adventure_record/presentation/adventure_record_controller.dart';
 import 'package:app/features/game_library/domain/game.dart';
@@ -48,7 +51,12 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
   bool failOnSaveMissingGame = false;
   bool failOnUpdateDate = false;
   bool failOnUpdateDateMissing = false;
+  bool failOnUpdateEntry = false;
+  bool failOnUpdateEntryMissing = false;
+  bool failOnDeleteEntry = false;
+  bool failOnDeleteEntryMissing = false;
   Completer<void>? updateDateCompleter;
+  Completer<void>? deleteEntryCompleter;
   int updateDateCallCount = 0;
 
   @override
@@ -87,6 +95,45 @@ class _InMemoryAdventureEntryRepository implements AdventureEntryRepository {
       throw Exception('save error');
     }
     _entries.add(entry);
+  }
+
+  @override
+  Future<void> updateEntry(AdventureEntry entry) async {
+    if (failOnUpdateEntryMissing) {
+      throw StateError('missing entry');
+    }
+    if (failOnUpdateEntry) {
+      throw Exception('update error');
+    }
+    final idx = _entries.indexWhere(
+      (e) => e.id == entry.id && e.gameId == entry.gameId,
+    );
+    if (idx < 0) {
+      throw StateError('missing entry');
+    }
+    _entries[idx] = entry;
+  }
+
+  @override
+  Future<void> deleteEntry({
+    required String gameId,
+    required String entryId,
+  }) async {
+    final pending = deleteEntryCompleter;
+    if (pending != null) {
+      await pending.future;
+    }
+    if (failOnDeleteEntryMissing) {
+      throw StateError('missing entry');
+    }
+    if (failOnDeleteEntry) {
+      throw Exception('delete error');
+    }
+    final before = _entries.length;
+    _entries.removeWhere((e) => e.id == entryId && e.gameId == gameId);
+    if (_entries.length == before) {
+      throw StateError('missing entry');
+    }
   }
 
   @override
@@ -853,5 +900,402 @@ void main() {
         findsOneWidget,
       );
     });
+
+    test('UT-M22: Controller 編集・削除の異常系保護と isBusy による多重操作防止', () async {
+      final repo = _InMemoryAdventureEntryRepository();
+      final ctrl = AdventureRecordController(repository: repo);
+
+      final created = await ctrl.createEntry(
+        gameId: 'game-busy',
+        playedOn: DateTime(2026, 12, 1),
+        comment: '初期感想',
+        nextTimeMemo: '初期メモ',
+      );
+      expect(created, isNotNull);
+
+      // 1. 削除実行中（isBusy == true）は作成・更新・日付変更・二重削除が抑止される
+      repo.deleteEntryCompleter = Completer<void>();
+      final deleteFuture = ctrl.deleteEntry(
+        gameId: 'game-busy',
+        entryId: created!.id,
+      );
+      expect(ctrl.isDeleting, isTrue);
+      expect(ctrl.isBusy, isTrue);
+
+      expect(
+        await ctrl.createEntry(
+          gameId: 'game-busy',
+          playedOn: DateTime(2026, 12, 2),
+        ),
+        isNull,
+      );
+      expect(
+        await ctrl.updateEntry(
+          originalEntry: created,
+          playedOn: DateTime(2026, 12, 2),
+          keptExistingAssets: const [],
+        ),
+        isNull,
+      );
+      expect(
+        await ctrl.updateEntryDate(
+          gameId: 'game-busy',
+          entryId: created.id,
+          playedOn: DateTime(2026, 12, 2),
+        ),
+        isNull,
+      );
+      expect(
+        await ctrl.deleteEntry(gameId: 'game-busy', entryId: created.id),
+        isFalse,
+      );
+
+      repo.deleteEntryCompleter!.complete();
+      repo.deleteEntryCompleter = null;
+      expect(await deleteFuture, isTrue);
+      expect(ctrl.isBusy, isFalse);
+      expect(ctrl.entriesForGame('game-busy'), isEmpty);
+
+      // 2. 対象未存在・DB 失敗時は既存キャッシュが保持されエラーメッセージが設定される
+      final e2 = await ctrl.createEntry(
+        gameId: 'game-busy',
+        playedOn: DateTime(2026, 12, 3),
+        comment: '守る記録',
+        nextTimeMemo: '守るメモ',
+      );
+      repo.failOnUpdateEntryMissing = true;
+      expect(
+        await ctrl.updateEntry(
+          originalEntry: e2!,
+          playedOn: DateTime(2026, 12, 4),
+          comment: '変更後',
+          keptExistingAssets: const [],
+        ),
+        isNull,
+      );
+      expect(ctrl.saveErrorMessage, '対象の冒険記録が見つからないため更新できませんでした');
+      expect(ctrl.entriesForGame('game-busy').first.comment, '守る記録');
+      repo.failOnUpdateEntryMissing = false;
+
+      repo.failOnDeleteEntry = true;
+      expect(
+        await ctrl.deleteEntry(gameId: 'game-busy', entryId: e2.id),
+        isFalse,
+      );
+      expect(ctrl.deleteErrorMessage, '冒険記録の削除に失敗しました');
+      expect(ctrl.entriesForGame('game-busy').length, 1);
+    });
+
+    testWidgets('WT-M14: SC-05 編集/削除ボタン・SC-06 編集モード・削除確認ダイアログのキャンセル維持と確定削除', (
+      tester,
+    ) async {
+      final entryRepo = _InMemoryAdventureEntryRepository();
+      final adventureCtrl = AdventureRecordController(repository: entryRepo);
+      final game = Game.create(id: 'game-ed-wt', title: '編集削除検証ゲーム');
+
+      final entry = await adventureCtrl.createEntry(
+        gameId: game.id,
+        playedOn: DateTime(2026, 12, 1),
+        comment: '元の感想テキスト',
+        nextTimeMemo: '元の次回メモ',
+      );
+      expect(entry, isNotNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AntiqueBookTheme.lightTheme,
+          home: GameDetailScreen(
+            game: game,
+            adventureRecordController: adventureCtrl,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 編集・削除ボタンが表示されタップ領域 48dp 以上であること
+      final editBtn = find.byKey(Key('adventure_entry_edit_${entry!.id}'));
+      final deleteBtn = find.byKey(Key('adventure_entry_delete_${entry.id}'));
+      expect(editBtn, findsOneWidget);
+      expect(deleteBtn, findsOneWidget);
+      expect(tester.getSize(editBtn).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(deleteBtn).height, greaterThanOrEqualTo(48));
+
+      // 2. 編集画面を開き既存値が初期表示されること → 変更してキャンセルで維持されること
+      await tester.ensureVisible(editBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('冒険記録の編集'), findsOneWidget);
+      expect(find.text('更新する'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('adventure_comment_field')))
+            .controller
+            ?.text,
+        '元の感想テキスト',
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const Key('adventure_next_memo_field')),
+            )
+            .controller
+            ?.text,
+        '元の次回メモ',
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        'キャンセルされる変更',
+      );
+      final cancelBtn = find.byKey(const Key('adventure_cancel_button'));
+      await tester.ensureVisible(cancelBtn);
+      await tester.tap(cancelBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('元の感想テキスト'), findsOneWidget);
+      expect(find.text('キャンセルされる変更'), findsNothing);
+
+      // 3. 再度編集画面を開き、感想と次回メモを更新して保存すると SC-05 に即時反映される
+      await tester.ensureVisible(editBtn);
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('adventure_comment_field')),
+        '更新後の感想テキスト',
+      );
+      await tester.enterText(
+        find.byKey(const Key('adventure_next_memo_field')),
+        '更新後の次回メモ',
+      );
+      final saveBtn = find.byKey(const Key('adventure_save_button'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('冒険記録を更新しました'), findsOneWidget);
+      expect(find.text('更新後の感想テキスト'), findsOneWidget);
+      expect(find.text('更新後の次回メモ'), findsOneWidget);
+
+      // 4. 削除確認ダイアログでキャンセルするとデータが維持される
+      await tester.ensureVisible(deleteBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('冒険記録を削除しますか？'), findsOneWidget);
+      expect(
+        find.byKey(const Key('adventure_entry_delete_target_summary')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('adventure_entry_delete_cancel_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(adventureCtrl.entriesForGame(game.id).length, 1);
+      expect(find.text('更新後の感想テキスト'), findsOneWidget);
+
+      // 5. 削除確定で最後の 1 件を削除すると 0 件空状態・未記録になる
+      await tester.ensureVisible(deleteBtn);
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('adventure_entry_delete_confirm_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('冒険記録を削除しました'), findsOneWidget);
+      expect(
+        find.byKey(const Key('adventure_entries_empty_state')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('game_detail_adventure_count')))
+            .data,
+        '0件',
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('game_detail_last_adventure_date')),
+            )
+            .data,
+        '未記録',
+      );
+    });
+
+    test(
+      'UT-M22 (SEC-M06-01): DBコミット後の deleteManagedFiles 例外時にロールバック誤発動せず更新成功を維持する',
+      () async {
+        final repo = _InMemoryAdventureEntryRepository();
+        final failingDeleteStorage = _ThrowingDeleteMediaStorageService();
+        final ctrl = AdventureRecordController(
+          repository: repo,
+          mediaStorageService: failingDeleteStorage,
+        );
+
+        final oldAsset = MediaAsset.create(
+          id: 'm-old-sec',
+          entryId: 'e-sec-1',
+          originalPath: 'media/original/m-old-sec.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 120,
+          sortOrder: 0,
+        );
+        final original = AdventureEntry.create(
+          id: 'e-sec-1',
+          gameId: 'g-sec',
+          playedOn: DateTime(2026, 12, 1),
+          comment: '初期',
+          mediaAssets: [oldAsset],
+        );
+        await repo.saveEntry(original);
+        await ctrl.loadEntriesForGame('g-sec');
+
+        final updated = await ctrl.updateEntry(
+          originalEntry: original,
+          playedOn: DateTime(2026, 12, 2),
+          comment: '更新後',
+          keptExistingAssets: const [],
+          newlySelectedImages: const [
+            SelectedImageCandidate(
+              sourcePath: '/tmp/new.png',
+              displayName: 'new.png',
+            ),
+          ],
+        );
+        expect(updated, isNotNull);
+        expect(updated!.mediaAssets.length, 1);
+        expect(failingDeleteStorage.deletedBatches.length, 1);
+        expect(
+          failingDeleteStorage.deletedBatches.single,
+          contains(oldAsset.originalPath),
+        );
+        expect(
+          failingDeleteStorage.deletedBatches.single,
+          isNot(contains(updated.mediaAssets.first.originalPath)),
+        );
+        expect(ctrl.entriesForGame('g-sec').first.comment, '更新後');
+      },
+    );
+
+    testWidgets(
+      'WT-M14 (CR-TMGR-98-01): 絵文字入り40文字超の抜粋と写真のみ記録の削除確認ダイアログ表示が安全に動作する',
+      (tester) async {
+        final entryRepo = _InMemoryAdventureEntryRepository();
+        final adventureCtrl = AdventureRecordController(repository: entryRepo);
+        final game = Game.create(id: 'game-emoji-wt', title: '抜粋検証ゲーム');
+
+        final emojiEntry = AdventureEntry.create(
+          id: 'e-emoji',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 5),
+          comment: '${'あ' * 39}🎮🎉追加テキスト',
+        );
+        final photoOnlyEntry = AdventureEntry.create(
+          id: 'e-photo-only',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 4),
+          mediaAssets: [
+            MediaAsset.create(
+              id: 'm-po-1',
+              entryId: 'e-photo-only',
+              originalPath: 'media/original/m-po-1.png',
+              mimeType: 'image/png',
+              fileSizeBytes: 100,
+              sortOrder: 0,
+            ),
+          ],
+        );
+        await entryRepo.saveEntry(emojiEntry);
+        await entryRepo.saveEntry(photoOnlyEntry);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: GameDetailScreen(
+              game: game,
+              adventureRecordController: adventureCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 絵文字境界でも文字化けせず抜粋表示される
+        final delEmoji = find.byKey(
+          Key('adventure_entry_delete_${emojiEntry.id}'),
+        );
+        await tester.ensureVisible(delEmoji);
+        await tester.tap(delEmoji);
+        await tester.pumpAndSettle();
+        final emojiDetail = tester
+            .widget<Text>(
+              find.byKey(const Key('adventure_entry_delete_target_detail')),
+            )
+            .data;
+        expect(emojiDetail, contains('🎮…'));
+        await tester.tap(
+          find.byKey(const Key('adventure_entry_delete_cancel_button')),
+        );
+        await tester.pumpAndSettle();
+
+        // 写真のみ記録は「写真のみの冒険記録」と表示される
+        final delPhoto = find.byKey(
+          Key('adventure_entry_delete_${photoOnlyEntry.id}'),
+        );
+        await tester.ensureVisible(delPhoto);
+        await tester.tap(delPhoto);
+        await tester.pumpAndSettle();
+        final photoDetail = tester
+            .widget<Text>(
+              find.byKey(const Key('adventure_entry_delete_target_detail')),
+            )
+            .data;
+        expect(photoDetail, contains('写真のみの冒険記録'));
+        await tester.tap(
+          find.byKey(const Key('adventure_entry_delete_cancel_button')),
+        );
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _ThrowingDeleteMediaStorageService implements MediaStorageService {
+  final List<List<String>> deletedBatches = [];
+
+  @override
+  Future<void> validateCandidateFile(String sourcePath) async {}
+
+  @override
+  Future<MediaAsset> importImage({
+    required String mediaId,
+    required String entryId,
+    required String sourcePath,
+    required int sortOrder,
+    DateTime? now,
+  }) async {
+    return MediaAsset.create(
+      id: mediaId,
+      entryId: entryId,
+      originalPath: 'media/original/$mediaId.png',
+      mimeType: 'image/png',
+      fileSizeBytes: 128,
+      sortOrder: sortOrder,
+      now: now,
+    );
+  }
+
+  @override
+  Future<void> deleteManagedFiles(Iterable<String> relativePaths) async {
+    deletedBatches.add(relativePaths.toList());
+    throw Exception('simulated post-commit file delete io error');
+  }
+
+  @override
+  Future<String?> resolveManagedFilePath(String relativePath) async => null;
 }
