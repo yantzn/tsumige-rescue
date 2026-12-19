@@ -33,6 +33,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   bool _isDeleteFlowActive = false;
   bool _isExecutingDelete = false;
   bool _isDatePickerOpen = false;
+  bool _isEntryDeleteFlowActive = false;
 
   @override
   void initState() {
@@ -67,9 +68,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   ) async {
     final adventureCtrl = widget.adventureRecordController;
     if (_isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
         _isDatePickerOpen ||
         adventureCtrl == null ||
-        adventureCtrl.isSaving) {
+        adventureCtrl.isBusy) {
       return;
     }
 
@@ -126,9 +128,168 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     }
   }
 
+  Future<void> _handleEditEntry(Game currentGame, AdventureEntry entry) async {
+    final adventureCtrl = widget.adventureRecordController;
+    if (_isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
+        _isDatePickerOpen ||
+        adventureCtrl == null ||
+        adventureCtrl.isBusy) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => AdventureEntryFormScreen(
+          game: currentGame,
+          controller: adventureCtrl,
+          initialEntry: entry,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleDeleteEntry(
+    Game currentGame,
+    AdventureEntry entry,
+  ) async {
+    final adventureCtrl = widget.adventureRecordController;
+    if (_isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
+        _isDatePickerOpen ||
+        adventureCtrl == null ||
+        adventureCtrl.isBusy) {
+      return;
+    }
+
+    setState(() => _isEntryDeleteFlowActive = true);
+
+    final snippetSource =
+        (entry.comment != null && entry.comment!.trim().isNotEmpty)
+        ? entry.comment!.trim()
+        : (entry.hasNextTimeMemo ? entry.nextTimeMemo!.trim() : null);
+    final String snippet;
+    if (snippetSource == null) {
+      snippet = entry.mediaAssets.isNotEmpty ? '写真のみの冒険記録' : '日付のみの冒険記録';
+    } else {
+      final chars = snippetSource.characters;
+      snippet = chars.length > 40 ? '${chars.take(40)}…' : snippetSource;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AntiqueBookColors.paperSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(
+              color: AntiqueBookColors.borderDefault,
+              width: 1.2,
+            ),
+          ),
+          title: const Text(
+            '冒険記録を削除しますか？',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AntiqueBookColors.inkPrimary,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${currentGame.title}（${entry.formattedPlayedOn}）の冒険記録を削除します。',
+                key: const Key('adventure_entry_delete_target_summary'),
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AntiqueBookColors.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '写真: ${entry.mediaAssets.length}枚 / 内容: $snippet',
+                key: const Key('adventure_entry_delete_target_detail'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '削除すると元に戻せません。端末の元の写真ファイルは削除されません。',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            OutlinedButton(
+              key: const Key('adventure_entry_delete_cancel_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('キャンセル'),
+            ),
+            ElevatedButton(
+              key: const Key('adventure_entry_delete_confirm_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AntiqueBookColors.crimsonError,
+                foregroundColor: AntiqueBookColors.onLeather,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('削除する'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+    if (confirmed != true) {
+      setState(() => _isEntryDeleteFlowActive = false);
+      return;
+    }
+
+    final deleted = await adventureCtrl.deleteEntry(
+      gameId: currentGame.id,
+      entryId: entry.id,
+    );
+    if (!mounted) return;
+
+    setState(() => _isEntryDeleteFlowActive = false);
+
+    if (deleted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('冒険記録を削除しました')));
+    } else {
+      final error = adventureCtrl.deleteErrorMessage ?? '冒険記録の削除に失敗しました';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error,
+              style: const TextStyle(color: AntiqueBookColors.onLeather),
+            ),
+            backgroundColor: AntiqueBookColors.crimsonError,
+          ),
+        );
+    }
+  }
+
   Future<void> _handleDelete(Game currentGame) async {
     final ctrl = widget.controller;
-    if (_isDeleteFlowActive || ctrl == null) {
+    final adventureCtrl = widget.adventureRecordController;
+    if (_isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
+        (adventureCtrl?.isBusy ?? false) ||
+        ctrl == null) {
       return;
     }
 
@@ -293,6 +454,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     final isLoadingEntries =
         adventureCtrl?.isLoadingGame(currentGame.id) ?? false;
     final entriesError = adventureCtrl?.loadErrorForGame(currentGame.id);
+    final isGameActionDisabled =
+        _isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
+        (adventureCtrl?.isBusy ?? false);
 
     return Scaffold(
       appBar: AppBar(
@@ -452,7 +617,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         width: double.infinity,
                         child: ElevatedButton.icon(
                           key: const Key('game_detail_add_adventure_button'),
-                          onPressed: _isDeleteFlowActive
+                          onPressed: isGameActionDisabled
                               ? null
                               : () {
                                   Navigator.of(context).push(
@@ -476,7 +641,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           key: const Key('game_detail_edit_button'),
-                          onPressed: _isDeleteFlowActive
+                          onPressed: isGameActionDisabled
                               ? null
                               : () {
                                   Navigator.of(context).push(
@@ -507,7 +672,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                             ),
                             minimumSize: const Size(0, 48),
                           ),
-                          onPressed: _isDeleteFlowActive
+                          onPressed: isGameActionDisabled
                               ? null
                               : () => _handleDelete(currentGame),
                           icon: _isExecutingDelete
@@ -554,8 +719,11 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     required AdventureRecordController adventureCtrl,
   }) {
     final gameId = currentGame.id;
-    final isDateEditDisabled =
-        _isDeleteFlowActive || _isDatePickerOpen || adventureCtrl.isSaving;
+    final isEntryActionDisabled =
+        _isDeleteFlowActive ||
+        _isEntryDeleteFlowActive ||
+        _isDatePickerOpen ||
+        adventureCtrl.isBusy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -694,8 +862,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   child: _AdventureEntryCard(
                     entry: entry,
                     adventureCtrl: adventureCtrl,
-                    isDateEditDisabled: isDateEditDisabled,
+                    isActionDisabled: isEntryActionDisabled,
                     onEditDate: () => _handleEditEntryDate(currentGame, entry),
+                    onEdit: () => _handleEditEntry(currentGame, entry),
+                    onDelete: () => _handleDeleteEntry(currentGame, entry),
                   ),
                 ),
             ],
@@ -714,14 +884,18 @@ class _AdventureEntryCard extends StatelessWidget {
   const _AdventureEntryCard({
     required this.entry,
     required this.adventureCtrl,
-    required this.isDateEditDisabled,
+    required this.isActionDisabled,
     required this.onEditDate,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final AdventureEntry entry;
   final AdventureRecordController adventureCtrl;
-  final bool isDateEditDisabled;
+  final bool isActionDisabled;
   final VoidCallback onEditDate;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -787,7 +961,7 @@ class _AdventureEntryCard extends StatelessWidget {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 key: Key('adventure_entry_edit_date_${entry.id}'),
-                onPressed: isDateEditDisabled ? null : onEditDate,
+                onPressed: isActionDisabled ? null : onEditDate,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(
@@ -875,6 +1049,44 @@ class _AdventureEntryCard extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: Key('adventure_entry_edit_${entry.id}'),
+                onPressed: isActionDisabled ? null : onEdit,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('編集', style: TextStyle(fontSize: 13)),
+              ),
+              OutlinedButton.icon(
+                key: Key('adventure_entry_delete_${entry.id}'),
+                onPressed: isActionDisabled ? null : onDelete,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AntiqueBookColors.crimsonError,
+                  side: const BorderSide(
+                    color: AntiqueBookColors.crimsonError,
+                    width: 1.2,
+                  ),
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('削除', style: TextStyle(fontSize: 13)),
+              ),
+            ],
+          ),
         ],
       ),
     );

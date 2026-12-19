@@ -139,6 +139,29 @@ class _FakeAdventureRepository implements AdventureEntryRepository {
   Future<void> saveEntry(AdventureEntry entry) async => _entries.add(entry);
 
   @override
+  Future<void> updateEntry(AdventureEntry entry) async {
+    final idx = _entries.indexWhere(
+      (e) => e.id == entry.id && e.gameId == entry.gameId,
+    );
+    if (idx < 0) {
+      throw StateError('missing entry');
+    }
+    _entries[idx] = entry;
+  }
+
+  @override
+  Future<void> deleteEntry({
+    required String gameId,
+    required String entryId,
+  }) async {
+    final before = _entries.length;
+    _entries.removeWhere((e) => e.id == entryId && e.gameId == gameId);
+    if (_entries.length == before) {
+      throw StateError('missing entry');
+    }
+  }
+
+  @override
   Future<void> updateEntryDate({
     required String entryId,
     required DateTime playedOn,

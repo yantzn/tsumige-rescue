@@ -106,6 +106,26 @@ class MediaAsset {
     );
   }
 
+  /// 表示順（sortOrder）を再採番したコピーを返す（他の項目は不変）
+  MediaAsset copyWith({int? sortOrder}) {
+    final nextSortOrder = sortOrder ?? this.sortOrder;
+    if (nextSortOrder < 0) {
+      throw ArgumentError('表示順は0以上である必要があります');
+    }
+    return MediaAsset(
+      id: id,
+      entryId: entryId,
+      originalPath: originalPath,
+      thumbnailPath: thumbnailPath,
+      mimeType: mimeType,
+      fileSizeBytes: fileSizeBytes,
+      width: width,
+      height: height,
+      sortOrder: nextSortOrder,
+      createdAt: createdAt,
+    );
+  }
+
   /// アプリ管理領域の原本相対パスとして安全か判定する
   static bool isValidManagedRelativePath(String path) {
     if (path.contains('..') || path.contains('\\')) {

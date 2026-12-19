@@ -104,6 +104,19 @@ class _FailingSaveAdventureRepository implements AdventureEntryRepository {
   }
 
   @override
+  Future<void> updateEntry(AdventureEntry entry) async {
+    throw Exception('db write failure');
+  }
+
+  @override
+  Future<void> deleteEntry({
+    required String gameId,
+    required String entryId,
+  }) async {
+    throw Exception('db delete failure');
+  }
+
+  @override
   Future<void> updateEntryDate({
     required String entryId,
     required DateTime playedOn,

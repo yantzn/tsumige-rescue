@@ -119,6 +119,44 @@ class LocalAdventureEntryRepository
   }
 
   @override
+  Future<void> updateEntry(AdventureEntry entry) async {
+    final db = await _db;
+    await db.transaction((transaction) async {
+      final existing = await transaction.query(
+        'adventure_entries',
+        columns: ['id'],
+        where: 'id = ? AND game_id = ?',
+        whereArgs: [entry.id, entry.gameId],
+      );
+      if (existing.isEmpty) {
+        throw StateError('対象の冒険記録が見つかりません: ${entry.id}');
+      }
+      await transaction.update(
+        'adventure_entries',
+        {
+          'played_on': AdventureEntry.formatIsoDate(entry.playedOn),
+          'comment': entry.comment,
+          'next_time_memo': entry.nextTimeMemo,
+          'updated_at': entry.updatedAt.millisecondsSinceEpoch,
+        },
+        where: 'id = ? AND game_id = ?',
+        whereArgs: [entry.id, entry.gameId],
+      );
+      await transaction.delete(
+        'media_assets',
+        where: 'entry_id = ?',
+        whereArgs: [entry.id],
+      );
+      for (final asset in entry.mediaAssets) {
+        if (asset.entryId != entry.id) {
+          throw ArgumentError('画像の紐付け先冒険記録IDが一致しません');
+        }
+        await transaction.insert('media_assets', asset.toMap());
+      }
+    });
+  }
+
+  @override
   Future<void> updateEntryDate({
     required String entryId,
     required DateTime playedOn,
@@ -142,6 +180,68 @@ class LocalAdventureEntryRepository
         throw StateError('対象の冒険記録が見つかりません: $trimmedId');
       }
     });
+  }
+
+  @override
+  Future<void> deleteEntry({
+    required String gameId,
+    required String entryId,
+  }) async {
+    final trimmedGameId = gameId.trim();
+    final trimmedEntryId = entryId.trim();
+    if (trimmedGameId.isEmpty) {
+      throw ArgumentError('対象ゲームIDは必須です');
+    }
+    if (trimmedEntryId.isEmpty) {
+      throw ArgumentError('冒険記録IDは必須です');
+    }
+    final db = await _db;
+    final managedPathsToDelete = <String>[];
+    await db.transaction((transaction) async {
+      final existing = await transaction.query(
+        'adventure_entries',
+        columns: ['id'],
+        where: 'id = ? AND game_id = ?',
+        whereArgs: [trimmedEntryId, trimmedGameId],
+      );
+      if (existing.isEmpty) {
+        throw StateError('対象の冒険記録が見つかりません: $trimmedEntryId');
+      }
+      final mediaRows = await transaction.query(
+        'media_assets',
+        columns: ['original_path', 'thumbnail_path'],
+        where: 'entry_id = ?',
+        whereArgs: [trimmedEntryId],
+      );
+      for (final row in mediaRows) {
+        final originalPath = row['original_path'] as String?;
+        if (originalPath != null && originalPath.isNotEmpty) {
+          managedPathsToDelete.add(originalPath);
+        }
+        final thumbnailPath = row['thumbnail_path'] as String?;
+        if (thumbnailPath != null && thumbnailPath.isNotEmpty) {
+          managedPathsToDelete.add(thumbnailPath);
+        }
+      }
+      await transaction.delete(
+        'media_assets',
+        where: 'entry_id = ?',
+        whereArgs: [trimmedEntryId],
+      );
+      await transaction.delete(
+        'adventure_entries',
+        where: 'id = ? AND game_id = ?',
+        whereArgs: [trimmedEntryId, trimmedGameId],
+      );
+    });
+
+    if (managedPathsToDelete.isNotEmpty) {
+      try {
+        await _mediaStorageService?.deleteManagedFiles(managedPathsToDelete);
+      } catch (_) {
+        // DB 削除コミット済みのため、管理コピー削除例外で呼び出し元を失敗扱いにしない
+      }
+    }
   }
 
   @override

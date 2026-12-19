@@ -122,6 +122,30 @@
       "detailed-design.md": "<!-- trace: AC-TMGR-49-3: detailed-design -->",
       "data-design.md": "<!-- trace: AC-TMGR-49-3: data-design -->",
       "test-design.md": "<!-- trace: AC-TMGR-49-3: test-design -->"
+    },
+    "FR-M06": {
+      "basic-design.md": "<!-- trace: FR-M06: basic-design -->",
+      "detailed-design.md": "<!-- trace: FR-M06: detailed-design -->",
+      "data-design.md": "<!-- trace: FR-M06: data-design -->",
+      "test-design.md": "<!-- trace: FR-M06: test-design -->"
+    },
+    "AC-TMGR-50-1": {
+      "basic-design.md": "<!-- trace: AC-TMGR-50-1: basic-design -->",
+      "detailed-design.md": "<!-- trace: AC-TMGR-50-1: detailed-design -->",
+      "data-design.md": "<!-- trace: AC-TMGR-50-1: data-design -->",
+      "test-design.md": "<!-- trace: AC-TMGR-50-1: test-design -->"
+    },
+    "AC-TMGR-50-2": {
+      "basic-design.md": "<!-- trace: AC-TMGR-50-2: basic-design -->",
+      "detailed-design.md": "<!-- trace: AC-TMGR-50-2: detailed-design -->",
+      "data-design.md": "<!-- trace: AC-TMGR-50-2: data-design -->",
+      "test-design.md": "<!-- trace: AC-TMGR-50-2: test-design -->"
+    },
+    "AC-TMGR-50-3": {
+      "basic-design.md": "<!-- trace: AC-TMGR-50-3: basic-design -->",
+      "detailed-design.md": "<!-- trace: AC-TMGR-50-3: detailed-design -->",
+      "data-design.md": "<!-- trace: AC-TMGR-50-3: data-design -->",
+      "test-design.md": "<!-- trace: AC-TMGR-50-3: test-design -->"
     }
   }
 }

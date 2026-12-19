@@ -6,20 +6,23 @@ import '../../../app/theme/antique_book_theme.dart';
 import '../../game_library/domain/game.dart';
 import '../domain/adventure_entry.dart';
 import '../domain/adventure_image_picker.dart';
+import '../domain/media_asset.dart';
 import 'adventure_record_controller.dart';
 
-/// SC-06: 冒険記録の登録画面（FR-M01〜FR-M05）
+/// SC-06: 冒険記録の登録・編集画面（FR-M01〜FR-M06）
 class AdventureEntryFormScreen extends StatefulWidget {
   const AdventureEntryFormScreen({
     super.key,
     required this.game,
     required this.controller,
     this.initialDate,
+    this.initialEntry,
   });
 
   final Game game;
   final AdventureRecordController controller;
   final DateTime? initialDate;
+  final AdventureEntry? initialEntry;
 
   @override
   State<AdventureEntryFormScreen> createState() =>
@@ -30,17 +33,28 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
   late DateTime _selectedDate;
   final _commentController = TextEditingController();
   final _nextTimeMemoController = TextEditingController();
+  final List<MediaAsset> _existingMediaAssets = [];
   final List<SelectedImageCandidate> _selectedImages = [];
   bool _isPickingImages = false;
   bool _isSubmitting = false;
   String? _photoErrorMessage;
 
+  bool get _isEditMode => widget.initialEntry != null;
+
   @override
   void initState() {
     super.initState();
-    _selectedDate = AdventureEntry.normalizeDate(
-      widget.initialDate ?? DateTime.now(),
-    );
+    final initial = widget.initialEntry;
+    if (initial != null) {
+      _selectedDate = AdventureEntry.normalizeDate(initial.playedOn);
+      _commentController.text = initial.comment ?? '';
+      _nextTimeMemoController.text = initial.nextTimeMemo ?? '';
+      _existingMediaAssets.addAll(initial.mediaAssets);
+    } else {
+      _selectedDate = AdventureEntry.normalizeDate(
+        widget.initialDate ?? DateTime.now(),
+      );
+    }
   }
 
   @override
@@ -118,6 +132,15 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
     }
   }
 
+  void _removeExistingMedia(int index) {
+    if (_isSubmitting || _isPickingImages) return;
+    if (index < 0 || index >= _existingMediaAssets.length) return;
+    setState(() {
+      _existingMediaAssets.removeAt(index);
+      _photoErrorMessage = null;
+    });
+  }
+
   void _removeSelectedImage(int index) {
     if (_isSubmitting || _isPickingImages) return;
     if (index < 0 || index >= _selectedImages.length) return;
@@ -146,37 +169,58 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
 
     setState(() => _isSubmitting = true);
 
-    final created = await widget.controller.createEntry(
-      gameId: widget.game.id,
-      playedOn: _selectedDate,
-      comment: _commentController.text,
-      nextTimeMemo: _nextTimeMemoController.text,
-      selectedImages: List<SelectedImageCandidate>.unmodifiable(
-        _selectedImages,
-      ),
-    );
+    final AdventureEntry? saved;
+    final initial = widget.initialEntry;
+    if (initial != null) {
+      saved = await widget.controller.updateEntry(
+        originalEntry: initial,
+        playedOn: _selectedDate,
+        comment: _commentController.text,
+        nextTimeMemo: _nextTimeMemoController.text,
+        keptExistingAssets: List<MediaAsset>.unmodifiable(_existingMediaAssets),
+        newlySelectedImages: List<SelectedImageCandidate>.unmodifiable(
+          _selectedImages,
+        ),
+      );
+    } else {
+      saved = await widget.controller.createEntry(
+        gameId: widget.game.id,
+        playedOn: _selectedDate,
+        comment: _commentController.text,
+        nextTimeMemo: _nextTimeMemoController.text,
+        selectedImages: List<SelectedImageCandidate>.unmodifiable(
+          _selectedImages,
+        ),
+      );
+    }
 
     if (!mounted) return;
 
-    if (created != null) {
+    if (saved != null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('冒険記録を保存しました')));
-      Navigator.of(context).pop(created);
+        ..showSnackBar(
+          SnackBar(content: Text(_isEditMode ? '冒険記録を更新しました' : '冒険記録を保存しました')),
+        );
+      Navigator.of(context).pop(saved);
     } else {
       setState(() => _isSubmitting = false);
-      final error = widget.controller.saveErrorMessage ?? '冒険記録の保存に失敗しました';
+      final error =
+          widget.controller.saveErrorMessage ??
+          (_isEditMode ? '冒険記録の更新に失敗しました' : '冒険記録の保存に失敗しました');
       _showErrorSnackBar(error);
     }
   }
 
   Widget _buildPhotoSection() {
     final busy = _isSubmitting || _isPickingImages;
+    final hasAnyImages =
+        _existingMediaAssets.isNotEmpty || _selectedImages.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_selectedImages.isEmpty)
+        if (!hasAnyImages)
           Container(
             key: const Key('adventure_photo_empty_state'),
             padding: const EdgeInsets.all(14),
@@ -215,6 +259,19 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
             key: const Key('adventure_photo_preview_list'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              for (var i = 0; i < _existingMediaAssets.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _ExistingPhotoPreviewCard(
+                    key: Key(
+                      'adventure_existing_photo_preview_${_existingMediaAssets[i].id}',
+                    ),
+                    asset: _existingMediaAssets[i],
+                    controller: widget.controller,
+                    disabled: busy,
+                    onRemove: () => _removeExistingMedia(i),
+                  ),
+                ),
               for (var i = 0; i < _selectedImages.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -282,7 +339,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
           label: Text(
             _isPickingImages
                 ? '画像を読み込み中...'
-                : (_selectedImages.isEmpty ? '画像を選ぶ' : '画像を追加'),
+                : (!hasAnyImages ? '画像を選ぶ' : '画像を追加'),
           ),
         ),
       ],
@@ -340,20 +397,20 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
               ),
             ),
           ),
-          title: const Column(
+          title: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '冒険記録の登録',
-                style: TextStyle(
+                _isEditMode ? '冒険記録の編集' : '冒険記録の登録',
+                style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
                   color: AntiqueBookColors.inkPrimary,
                 ),
               ),
-              SizedBox(height: 2),
-              Text(
+              const SizedBox(height: 2),
+              const Text(
                 'SC-06',
                 style: TextStyle(
                   fontSize: 11,
@@ -382,7 +439,10 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text('冒険の記録', style: theme.textTheme.headlineSmall),
+                Text(
+                  _isEditMode ? '冒険の記録を編集' : '冒険の記録',
+                  style: theme.textTheme.headlineSmall,
+                ),
                 const SizedBox(height: 6),
                 const Text(
                   '思い出は、短い一言からでも残せます。',
@@ -591,7 +651,7 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                                   color: AntiqueBookColors.disabledText,
                                 ),
                               )
-                            : const Text('保存する'),
+                            : Text(_isEditMode ? '更新する' : '保存する'),
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton(
@@ -694,6 +754,154 @@ class _SelectedPhotoPreviewCard extends StatelessWidget {
               OutlinedButton(
                 key: Key('adventure_photo_remove_$index'),
                 onPressed: disabled ? null : onRemove,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(72, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                child: const Text('外す'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExistingPhotoPreviewCard extends StatefulWidget {
+  const _ExistingPhotoPreviewCard({
+    super.key,
+    required this.asset,
+    required this.controller,
+    required this.disabled,
+    required this.onRemove,
+  });
+
+  final MediaAsset asset;
+  final AdventureRecordController controller;
+  final bool disabled;
+  final VoidCallback onRemove;
+
+  @override
+  State<_ExistingPhotoPreviewCard> createState() =>
+      _ExistingPhotoPreviewCardState();
+}
+
+class _ExistingPhotoPreviewCardState extends State<_ExistingPhotoPreviewCard> {
+  late Future<String?> _resolvedPathFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolvedPathFuture = widget.controller.resolveMediaFilePath(
+      widget.asset.originalPath,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ExistingPhotoPreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.asset.originalPath != widget.asset.originalPath ||
+        oldWidget.controller != widget.controller) {
+      _resolvedPathFuture = widget.controller.resolveMediaFilePath(
+        widget.asset.originalPath,
+      );
+    }
+  }
+
+  Widget _buildMissingPreview() {
+    return Container(
+      color: AntiqueBookColors.paperSurface,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(12),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.broken_image_outlined,
+            size: 28,
+            color: AntiqueBookColors.inkSecondary,
+          ),
+          SizedBox(height: 6),
+          Text(
+            '画像を読み込めませんでした',
+            style: TextStyle(
+              fontSize: 12,
+              color: AntiqueBookColors.inkSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.agedPaperSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 160,
+              child: FutureBuilder<String?>(
+                future: _resolvedPathFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return Container(
+                      color: AntiqueBookColors.paperSurface,
+                      alignment: Alignment.center,
+                      child: const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AntiqueBookColors.leatherPrimary,
+                        ),
+                      ),
+                    );
+                  }
+                  final resolvedPath = snapshot.data;
+                  if (resolvedPath == null) {
+                    return _buildMissingPreview();
+                  }
+                  return Image.file(
+                    File(resolvedPath),
+                    fit: BoxFit.cover,
+                    cacheWidth: 800,
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildMissingPreview(),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '保存済みの画像',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: Key('adventure_existing_photo_remove_${widget.asset.id}'),
+                onPressed: widget.disabled ? null : widget.onRemove,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(72, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 14),

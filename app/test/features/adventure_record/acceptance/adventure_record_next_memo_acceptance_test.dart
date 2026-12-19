@@ -129,6 +129,13 @@ class _FailingSaveRepository implements AdventureEntryRepository {
   }
 
   @override
+  Future<void> updateEntry(AdventureEntry entry) => _inner.updateEntry(entry);
+
+  @override
+  Future<void> deleteEntry({required String gameId, required String entryId}) =>
+      _inner.deleteEntry(gameId: gameId, entryId: entryId);
+
+  @override
   Future<void> updateEntryDate({
     required String entryId,
     required DateTime playedOn,
