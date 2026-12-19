@@ -163,13 +163,12 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
     setState(() => _isEntryDeleteFlowActive = true);
 
-    final snippetSource =
-        (entry.comment != null && entry.comment!.trim().isNotEmpty)
+    final snippetSource = entry.hasComment
         ? entry.comment!.trim()
         : (entry.hasNextTimeMemo ? entry.nextTimeMemo!.trim() : null);
     final String snippet;
     if (snippetSource == null) {
-      snippet = entry.mediaAssets.isNotEmpty ? '写真のみの冒険記録' : '日付のみの冒険記録';
+      snippet = entry.hasMedia ? '写真のみの冒険記録' : '日付のみの冒険記録';
     } else {
       final chars = snippetSource.characters;
       snippet = chars.length > 40 ? '${chars.take(40)}…' : snippetSource;
@@ -899,10 +898,9 @@ class _AdventureEntryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasComment =
-        entry.comment != null && entry.comment!.trim().isNotEmpty;
+    final hasComment = entry.hasComment;
     final hasNextMemo = entry.hasNextTimeMemo;
-    final hasMedia = entry.mediaAssets.isNotEmpty;
+    final hasMedia = entry.hasMedia;
 
     return Container(
       key: Key('adventure_entry_card_${entry.id}'),
@@ -1039,11 +1037,12 @@ class _AdventureEntryCard extends StatelessWidget {
               ),
             ),
           ],
-          if (!hasComment && !hasNextMemo && !hasMedia) ...[
+          if (entry.isDateOnly) ...[
             const SizedBox(height: 8),
-            const Text(
+            Text(
               '日付のみの冒険記録',
-              style: TextStyle(
+              key: Key('adventure_entry_date_only_${entry.id}'),
+              style: const TextStyle(
                 fontSize: 13,
                 color: AntiqueBookColors.inkSecondary,
               ),

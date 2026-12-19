@@ -338,5 +338,121 @@ void main() {
         );
       },
     );
+
+    test('UT-M23: FR-M07 任意項目有無・日付のみ判定（全8パターン）・空白正規化・fromMap防御・必須項目拒否維持', () {
+      final createdAt = DateTime(2026, 12, 19, 9, 0);
+      final asset = MediaAsset.create(
+        id: 'm-m23-1',
+        entryId: 'e-m23',
+        originalPath: 'media/original/m-m23-1.png',
+        mimeType: 'image/png',
+        fileSizeBytes: 64,
+        sortOrder: 0,
+        now: createdAt,
+      );
+
+      // 全8パターン（写真・感想・次回メモの有無組み合わせ）を検証
+      for (final withMedia in [false, true]) {
+        for (final withComment in [false, true]) {
+          for (final withMemo in [false, true]) {
+            final entry = AdventureEntry.create(
+              id: 'e-m23',
+              gameId: 'g-m23',
+              playedOn: DateTime(2026, 12, 19),
+              comment: withComment ? '森の遺跡を探索した' : null,
+              nextTimeMemo: withMemo ? '次は西の扉を開ける' : null,
+              mediaAssets: withMedia ? [asset] : const [],
+              now: createdAt,
+            );
+            expect(entry.hasMedia, withMedia);
+            expect(entry.hasComment, withComment);
+            expect(entry.hasNextTimeMemo, withMemo);
+            expect(entry.isDateOnly, !withMedia && !withComment && !withMemo);
+          }
+        }
+      }
+
+      // 空白・全角スペース・タブ・改行のみの入力は create / copyWithUpdate 双方で null 正規化・isDateOnly=true
+      for (final blank in ['', '   ', '　　', '\t\r\n\n ']) {
+        final created = AdventureEntry.create(
+          id: 'e-m23-blank',
+          gameId: 'g-m23',
+          playedOn: DateTime(2026, 12, 19),
+          comment: blank,
+          nextTimeMemo: blank,
+          now: createdAt,
+        );
+        expect(created.comment, isNull);
+        expect(created.nextTimeMemo, isNull);
+        expect(created.hasComment, isFalse);
+        expect(created.hasNextTimeMemo, isFalse);
+        expect(created.hasMedia, isFalse);
+        expect(created.isDateOnly, isTrue);
+        expect(AdventureEntry.fromMap(created.toMap()), created);
+      }
+
+      // 既存の画像・感想・次回メモ付き記録を copyWithUpdate で全クリアすると isDateOnly=true
+      final full = AdventureEntry.create(
+        id: 'e-m23',
+        gameId: 'g-m23',
+        playedOn: DateTime(2026, 12, 10),
+        comment: '初回感想',
+        nextTimeMemo: '初回メモ',
+        mediaAssets: [asset],
+        now: createdAt,
+      );
+      expect(full.isDateOnly, isFalse);
+
+      final cleared = full.copyWithUpdate(
+        playedOn: DateTime(2026, 12, 19),
+        comment: ' \u3000\n ',
+        nextTimeMemo: '',
+        mediaAssets: const [],
+        now: DateTime(2026, 12, 19, 12, 0),
+      );
+      expect(cleared.id, full.id);
+      expect(cleared.gameId, full.gameId);
+      expect(cleared.createdAt, full.createdAt);
+      expect(cleared.comment, isNull);
+      expect(cleared.nextTimeMemo, isNull);
+      expect(cleared.mediaAssets, isEmpty);
+      expect(cleared.hasComment, isFalse);
+      expect(cleared.hasNextTimeMemo, isFalse);
+      expect(cleared.hasMedia, isFalse);
+      expect(cleared.isDateOnly, isTrue);
+
+      // 万一 DB に空白のみの文字列が残っていたレコードを fromMap しても安全に未設定・isDateOnly=true と判定
+      final legacyBlank = AdventureEntry.fromMap({
+        'id': 'e-m23-legacy',
+        'game_id': 'g-m23',
+        'played_on': '2026-12-19',
+        'comment': ' \u3000\r\n ',
+        'next_time_memo': '\t\n',
+        'created_at': createdAt.millisecondsSinceEpoch,
+        'updated_at': createdAt.millisecondsSinceEpoch,
+      });
+      expect(legacyBlank.hasComment, isFalse);
+      expect(legacyBlank.hasNextTimeMemo, isFalse);
+      expect(legacyBlank.hasMedia, isFalse);
+      expect(legacyBlank.isDateOnly, isTrue);
+
+      // 必須項目（id・gameId）の空・空白のみは引き続き ArgumentError で拒否
+      expect(
+        () => AdventureEntry.create(
+          id: '',
+          gameId: 'g-m23',
+          playedOn: DateTime(2026, 12, 19),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => AdventureEntry.create(
+          id: 'e-m23-nogame',
+          gameId: ' \u3000 ',
+          playedOn: DateTime(2026, 12, 19),
+        ),
+        throwsArgumentError,
+      );
+    });
   });
 }

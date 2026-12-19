@@ -2,11 +2,15 @@ import 'dart:io';
 
 import 'package:app/app/database/app_database.dart';
 import 'package:app/features/adventure_record/data/local_adventure_entry_repository.dart';
+import 'package:app/features/adventure_record/data/local_media_storage_service.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
+import 'package:app/features/adventure_record/domain/adventure_image_picker.dart';
 import 'package:app/features/adventure_record/domain/media_asset.dart';
+import 'package:app/features/adventure_record/presentation/adventure_record_controller.dart';
 import 'package:app/features/game_library/data/local_game_repository.dart';
 import 'package:app/features/game_library/domain/game.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -604,5 +608,267 @@ void main() {
       expect(await entryRepo.getLatestEntryWithNextTimeMemo(gameA.id), isNull);
       expect(await entryRepo.getEntriesByGameId(gameB.id), [entryB1]);
     });
+
+    test(
+      'UT-M24: FR-M07 SQLite 任意項目全省略 NULL 永続化・編集全クリア管理コピー削除・再開カード参照維持・必須制約',
+      () async {
+        const pngBytes = <int>[
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+          0x0D,
+          0x0A,
+          0x1A,
+          0x0A,
+          0x00,
+          0x00,
+          0x00,
+          0x0D,
+          0x49,
+          0x48,
+          0x44,
+          0x52,
+          0x00,
+          0x00,
+          0x00,
+          0x01,
+          0x00,
+          0x00,
+          0x00,
+          0x01,
+          0x08,
+          0x06,
+          0x00,
+          0x00,
+          0x00,
+          0x1F,
+          0x15,
+          0xC4,
+          0x89,
+          0x00,
+          0x00,
+          0x00,
+          0x0A,
+          0x49,
+          0x44,
+          0x41,
+          0x54,
+          0x78,
+          0x9C,
+          0x63,
+          0x00,
+          0x01,
+          0x00,
+          0x00,
+          0x05,
+          0x00,
+          0x01,
+          0x0D,
+          0x0A,
+          0x2D,
+          0xB4,
+          0x00,
+          0x00,
+          0x00,
+          0x00,
+          0x49,
+          0x45,
+          0x4E,
+          0x44,
+          0xAE,
+          0x42,
+          0x60,
+          0x82,
+        ];
+
+        final storageDir = Directory(p.join(tempDir.path, 'app_storage'))
+          ..createSync();
+        final sourceDir = Directory(p.join(tempDir.path, 'external_src'))
+          ..createSync();
+        final srcFile1 = File(p.join(sourceDir.path, 'src1.png'))
+          ..writeAsBytesSync(pngBytes, flush: true);
+        final srcFile2 = File(p.join(sourceDir.path, 'src2.png'))
+          ..writeAsBytesSync(pngBytes, flush: true);
+
+        final storage = LocalMediaStorageService(
+          rootDirectoryProvider: () async => storageDir,
+        );
+        final managedRepo = LocalAdventureEntryRepository(
+          database: appDatabase,
+          mediaStorageService: storage,
+        );
+        final controller = AdventureRecordController(
+          repository: managedRepo,
+          mediaStorageService: storage,
+        );
+
+        final gameA = Game.create(id: 'game-m24-a', title: '任意省略対象ゲーム');
+        final gameB = Game.create(id: 'game-m24-b', title: '別ゲーム保護対象');
+        final gameDateOnly = Game.create(
+          id: 'game-m24-dateonly',
+          title: '日付のみ専用ゲーム',
+        );
+        await gameRepo.saveGame(gameA);
+        await gameRepo.saveGame(gameB);
+        await gameRepo.saveGame(gameDateOnly);
+
+        // 過去メモ・写真付き記録（保護対象）
+        final pastWithMemo = (await controller.createEntry(
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 12, 1),
+          comment: '過去の感想',
+          nextTimeMemo: '過去の次回メモ',
+          selectedImages: [
+            SelectedImageCandidate(
+              sourcePath: srcFile1.path,
+              displayName: 'src1.png',
+            ),
+          ],
+        ))!;
+        final protectedCopyAbs = (await storage.resolveManagedFilePath(
+          pastWithMemo.mediaAssets.first.originalPath,
+        ))!;
+
+        // 編集全クリア対象の写真・感想・次回メモ付き記録
+        final clearTarget = (await controller.createEntry(
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 12, 10),
+          comment: '消去対象の感想',
+          nextTimeMemo: '消去対象の次回メモ',
+          selectedImages: [
+            SelectedImageCandidate(
+              sourcePath: srcFile2.path,
+              displayName: 'src2.png',
+            ),
+          ],
+        ))!;
+        final removedCopyAbs = (await storage.resolveManagedFilePath(
+          clearTarget.mediaAssets.first.originalPath,
+        ))!;
+
+        // 別ゲーム記録
+        final entryB = (await controller.createEntry(
+          gameId: gameB.id,
+          playedOn: DateTime(2026, 12, 12),
+          comment: '別ゲーム感想',
+          nextTimeMemo: '別ゲームメモ',
+        ))!;
+
+        // 1. 同一ゲーム同日に「全未入力」と「空白・改行のみ」の日付のみ記録を2件作成
+        final dateOnly1 = (await controller.createEntry(
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 12, 19),
+        ))!;
+        final dateOnly2 = (await controller.createEntry(
+          gameId: gameA.id,
+          playedOn: DateTime(2026, 12, 19),
+          comment: ' \u3000\r\n ',
+          nextTimeMemo: '\t\n',
+        ))!;
+
+        expect(dateOnly1.isDateOnly, isTrue);
+        expect(dateOnly2.isDateOnly, isTrue);
+
+        // SQLite 生行で NULL・media_assets 0 件を確認
+        final rawDb = await appDatabase.open();
+        for (final id in [dateOnly1.id, dateOnly2.id]) {
+          final rows = await rawDb.query(
+            'adventure_entries',
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+          expect(rows.length, 1);
+          expect(rows.first['comment'], isNull);
+          expect(rows.first['next_time_memo'], isNull);
+          final mediaRows = await rawDb.query(
+            'media_assets',
+            where: 'entry_id = ?',
+            whereArgs: [id],
+          );
+          expect(mediaRows, isEmpty);
+        }
+
+        // 2. 既存記録を編集全クリア → DB コミット後に当該旧コピーのみ削除、他コピー・元画像保護
+        final cleared = await controller.updateEntry(
+          originalEntry: clearTarget,
+          playedOn: DateTime(2026, 12, 10),
+          comment: '  ',
+          nextTimeMemo: '',
+          keptExistingAssets: const [],
+        );
+        expect(cleared, isNotNull);
+        expect(cleared!.isDateOnly, isTrue);
+        expect(File(removedCopyAbs).existsSync(), isFalse);
+        expect(File(protectedCopyAbs).existsSync(), isTrue);
+        expect(srcFile1.existsSync(), isTrue);
+        expect(srcFile2.existsSync(), isTrue);
+        expect(srcFile2.readAsBytesSync(), pngBytes);
+
+        // 3. 基本再開カード参照IF: 最新日付に日付のみ記録があっても過去の直近有効メモを維持
+        final latestMemoA = await managedRepo.getLatestEntryWithNextTimeMemo(
+          gameA.id,
+        );
+        expect(latestMemoA?.id, pastWithMemo.id);
+        expect(latestMemoA?.nextTimeMemo, '過去の次回メモ');
+        expect(
+          controller.latestNextTimeMemoEntryForGame(gameA.id)?.id,
+          pastWithMemo.id,
+        );
+
+        // 日付のみ記録だけのゲームでは null（架空の予定を補完しない）
+        final dateOnlySolo = (await controller.createEntry(
+          gameId: gameDateOnly.id,
+          playedOn: DateTime(2026, 12, 19),
+        ))!;
+        expect(dateOnlySolo.isDateOnly, isTrue);
+        expect(
+          await managedRepo.getLatestEntryWithNextTimeMemo(gameDateOnly.id),
+          isNull,
+        );
+        expect(
+          controller.latestNextTimeMemoEntryForGame(gameDateOnly.id),
+          isNull,
+        );
+
+        // 4. 必須項目制約: 空 gameId / 削除済み・未存在 gameId は拒否され既存データ無傷
+        final emptyGameResult = await controller.createEntry(
+          gameId: '   ',
+          playedOn: DateTime(2026, 12, 19),
+        );
+        expect(emptyGameResult, isNull);
+        expect(controller.saveErrorMessage, '対象のゲームが指定されていません');
+
+        final missingGameResult = await controller.createEntry(
+          gameId: 'non-existent-game',
+          playedOn: DateTime(2026, 12, 19),
+        );
+        expect(missingGameResult, isNull);
+        expect(controller.saveErrorMessage, '対象のゲームが見つからないため保存できませんでした');
+
+        // 5. DB 再オープン後も件数・順序・NULL・別ゲーム非混入が完全復元される
+        await appDatabase.close();
+        final reopenedDb = AppDatabase(
+          factory: databaseFactoryFfi,
+          databasePath: dbPath,
+        );
+        final reopenedRepo = LocalAdventureEntryRepository(
+          database: reopenedDb,
+          mediaStorageService: storage,
+        );
+        try {
+          final restoredA = await reopenedRepo.getEntriesByGameId(gameA.id);
+          expect(restoredA.length, 4);
+          expect(
+            restoredA.where((e) => e.isDateOnly).map((e) => e.id).toSet(),
+            {dateOnly1.id, dateOnly2.id, clearTarget.id},
+          );
+          final restoredB = await reopenedRepo.getEntriesByGameId(gameB.id);
+          expect(restoredB.map((e) => e.id).toList(), [entryB.id]);
+        } finally {
+          await reopenedDb.close();
+        }
+      },
+    );
   });
 }

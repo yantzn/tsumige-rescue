@@ -1263,6 +1263,296 @@ void main() {
       },
     );
   });
+
+  group('FR-M07 / TMGR-51 / TMGR-101 Widget Tests (WT-M15)', () {
+    testWidgets(
+      'WT-M15: SC-06 任意保存案内・全空/空白のみ保存・写真エラー後の日付のみ保存・編集全クリア・SC-05 日付のみ表示キー',
+      (tester) async {
+        final game = Game.create(id: 'game-m15', title: '霧の図書館');
+        final gameRepo = _InMemoryGameRepository();
+        await gameRepo.saveGame(game);
+        final gameCtrl = GameController(repository: gameRepo);
+        await gameCtrl.loadGames();
+
+        final entryRepo = _InMemoryAdventureEntryRepository();
+        final picker = _StubAdventureImagePicker();
+        final storage = _RecordingMediaStorageService();
+        final adventureCtrl = AdventureRecordController(
+          repository: entryRepo,
+          imagePicker: picker,
+          mediaStorageService: storage,
+        );
+
+        // 既存の写真・感想・次回メモ付き記録を1件用意
+        final existingWithAll = AdventureEntry.create(
+          id: 'entry-existing-full',
+          gameId: game.id,
+          playedOn: DateTime(2026, 12, 10),
+          comment: '既存の感想',
+          nextTimeMemo: '既存の次回メモ',
+          mediaAssets: [
+            MediaAsset.create(
+              id: 'media-existing-1',
+              entryId: 'entry-existing-full',
+              originalPath: 'media/original/media-existing-1.png',
+              mimeType: 'image/png',
+              fileSizeBytes: 128,
+              sortOrder: 0,
+            ),
+          ],
+          now: DateTime(2026, 12, 10, 10, 0),
+        );
+        await entryRepo.saveEntry(existingWithAll);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: GameDetailScreen(
+              game: game,
+              controller: gameCtrl,
+              adventureRecordController: adventureCtrl,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 既存記録（写真・感想・メモあり）には日付のみ表示が出ない
+        expect(
+          find.byKey(Key('adventure_entry_date_only_${existingWithAll.id}')),
+          findsNothing,
+        );
+
+        // 1. SC-06 を開き、任意保存案内が表示されること・全未入力で必須エラーなく保存できること
+        await tester.tap(
+          find.byKey(const Key('game_detail_add_adventure_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('adventure_form_optional_guidance')),
+          findsOneWidget,
+        );
+        expect(find.text('思い出は、短い一言からでも、写真や文章なしの日付だけでも残せます。'), findsOneWidget);
+        expect(
+          find.byKey(const Key('adventure_photo_empty_state')),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_save_button')),
+        );
+        await tester.tap(find.byKey(const Key('adventure_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('冒険記録を保存しました'), findsOneWidget);
+        expect(find.text('2件'), findsOneWidget);
+
+        final entriesAfterBlank = adventureCtrl.entriesForGame(game.id);
+        final blankEntry = entriesAfterBlank.firstWhere(
+          (e) => e.id != existingWithAll.id,
+        );
+        expect(blankEntry.comment, isNull);
+        expect(blankEntry.nextTimeMemo, isNull);
+        expect(blankEntry.mediaAssets, isEmpty);
+        expect(blankEntry.isDateOnly, isTrue);
+
+        expect(
+          find.byKey(Key('adventure_entry_date_only_${blankEntry.id}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(Key('adventure_entry_comment_${blankEntry.id}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(Key('adventure_entry_next_memo_section_${blankEntry.id}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(Key('adventure_entry_media_gallery_${blankEntry.id}')),
+          findsNothing,
+        );
+
+        // 2. 空白・全角スペース・改行のみ + 写真選択エラー（取消 → アクセス拒否 → 読込失敗）の直後でも
+        //    写真なし・文章なしで日付のみ保存を完了できる
+        await tester.tap(
+          find.byKey(const Key('game_detail_add_adventure_button')),
+        );
+        await tester.pumpAndSettle();
+
+        // 取消
+        picker.nextResult = AdventureImagePickResult.cancelled();
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_photo_pick_button')),
+        );
+        await tester.tap(find.byKey(const Key('adventure_photo_pick_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('adventure_photo_error_banner')),
+          findsNothing,
+        );
+
+        // アクセス拒否
+        picker.nextResult = AdventureImagePickResult.accessDenied(
+          '写真へのアクセスが許可されていません。端末の設定から許可してください。',
+        );
+        await tester.tap(find.byKey(const Key('adventure_photo_pick_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('adventure_photo_error_banner')),
+          findsOneWidget,
+        );
+
+        // 読込失敗
+        picker.nextResult = AdventureImagePickResult.readFailed(
+          '画像の読み込みに失敗しました。別の画像でお試しください。',
+        );
+        await tester.tap(find.byKey(const Key('adventure_photo_pick_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('adventure_photo_error_banner')),
+          findsOneWidget,
+        );
+
+        // 空白・全角スペース・改行のみを入力して保存
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_comment_field')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('adventure_comment_field')),
+          '  \u3000\n\n ',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_next_memo_field')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('adventure_next_memo_field')),
+          '\n\t\u3000',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_save_button')),
+        );
+        await tester.tap(find.byKey(const Key('adventure_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('3件'), findsOneWidget);
+        final whitespaceEntry = adventureCtrl
+            .entriesForGame(game.id)
+            .firstWhere(
+              (e) => e.id != existingWithAll.id && e.id != blankEntry.id,
+            );
+        expect(whitespaceEntry.comment, isNull);
+        expect(whitespaceEntry.nextTimeMemo, isNull);
+        expect(whitespaceEntry.isDateOnly, isTrue);
+        expect(
+          find.byKey(Key('adventure_entry_date_only_${whitespaceEntry.id}')),
+          findsOneWidget,
+        );
+
+        // 3. 編集モードで既存記録の写真・感想・次回メモをすべて外し・空欄にして更新しても必須エラーとならない
+        final editButton = find.byKey(
+          Key('adventure_entry_edit_${existingWithAll.id}'),
+        );
+        await tester.ensureVisible(editButton);
+        await tester.tap(editButton);
+        await tester.pumpAndSettle();
+
+        final removeExistingPhoto = find.byKey(
+          const Key('adventure_existing_photo_remove_media-existing-1'),
+        );
+        await tester.ensureVisible(removeExistingPhoto);
+        await tester.tap(removeExistingPhoto);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_comment_field')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('adventure_comment_field')),
+          '',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_next_memo_field')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('adventure_next_memo_field')),
+          '   ',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('adventure_save_button')),
+        );
+        await tester.tap(find.byKey(const Key('adventure_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('冒険記録を更新しました'), findsOneWidget);
+        final updatedExisting = adventureCtrl
+            .entriesForGame(game.id)
+            .firstWhere((e) => e.id == existingWithAll.id);
+        expect(updatedExisting.comment, isNull);
+        expect(updatedExisting.nextTimeMemo, isNull);
+        expect(updatedExisting.mediaAssets, isEmpty);
+        expect(updatedExisting.isDateOnly, isTrue);
+        expect(storage.deletedBatches, [
+          ['media/original/media-existing-1.png'],
+        ]);
+        expect(
+          find.byKey(Key('adventure_entry_date_only_${existingWithAll.id}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(Key('adventure_entry_comment_${existingWithAll.id}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(
+            Key('adventure_entry_next_memo_section_${existingWithAll.id}'),
+          ),
+          findsNothing,
+        );
+      },
+    );
+  });
+}
+
+class _StubAdventureImagePicker implements AdventureImagePicker {
+  AdventureImagePickResult nextResult = AdventureImagePickResult.cancelled();
+
+  @override
+  Future<AdventureImagePickResult> pickImages() async => nextResult;
+}
+
+class _RecordingMediaStorageService implements MediaStorageService {
+  final List<List<String>> deletedBatches = [];
+
+  @override
+  Future<void> validateCandidateFile(String sourcePath) async {}
+
+  @override
+  Future<MediaAsset> importImage({
+    required String mediaId,
+    required String entryId,
+    required String sourcePath,
+    required int sortOrder,
+    DateTime? now,
+  }) async {
+    return MediaAsset.create(
+      id: mediaId,
+      entryId: entryId,
+      originalPath: 'media/original/$mediaId.png',
+      mimeType: 'image/png',
+      fileSizeBytes: 128,
+      sortOrder: sortOrder,
+      now: now,
+    );
+  }
+
+  @override
+  Future<void> deleteManagedFiles(Iterable<String> relativePaths) async {
+    deletedBatches.add(relativePaths.toList());
+  }
+
+  @override
+  Future<String?> resolveManagedFilePath(String relativePath) async => null;
 }
 
 class _ThrowingDeleteMediaStorageService implements MediaStorageService {
