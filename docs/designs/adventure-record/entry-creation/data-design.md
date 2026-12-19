@@ -1,12 +1,13 @@
-# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力・編集/削除機能
+# データ設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力・編集/削除・任意項目省略機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96）、TMGR-49 / TMGR-97（統合元 TMGR-99）、TMGR-50 / TMGR-98（統合元 TMGR-102） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04・FR-M05・FR-M06
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96）、TMGR-49 / TMGR-97（統合元 TMGR-99）、TMGR-50 / TMGR-98（統合元 TMGR-102）、TMGR-51 / TMGR-101（統合元 TMGR-100） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04・FR-M05・FR-M06・FR-M07
 <!-- trace: FR-M01: data-design -->
 <!-- trace: FR-M02: data-design -->
 <!-- trace: FR-M03: data-design -->
 <!-- trace: FR-M04: data-design -->
 <!-- trace: FR-M05: data-design -->
 <!-- trace: FR-M06: data-design -->
+<!-- trace: FR-M07: data-design -->
 
 ## 1. 永続化方針
 
@@ -143,6 +144,11 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
     - 既存スキーマ（v3: `adventure_entries` / `media_assets`）を変更せず非破壊のまま維持する。
     - 編集時: (1) 新規追加画像のみ事前検証・管理領域コピー（`createdRelativePaths` 追跡）→ (2) SQLite トランザクション内で対象記録の存在確認（`id = ? AND game_id = ?`）→ `adventure_entries` 更新（`played_on`・`comment`・`next_time_memo`・`updated_at`、`id`/`game_id`/`created_at` 不変）→ 対象 `entry_id` の `media_assets` 差し替え（`sort_order` 0始まり連番）→ (3) DB コミット成功後にのみ、外された既存画像の管理コピーを `deleteManagedFiles` で安全に削除する。コピー失敗または DB 失敗時は `createdRelativePaths` のみを補償削除し、既存管理コピー・既存 DB・端末元画像を完全に保護する。
     - 単一記録削除時: SQLite トランザクション内で対象記録の存在確認（`id = ? AND game_id = ?`）→ 対象 `entry_id` の `media_assets` 相対パス控除 → `media_assets` 削除 → `adventure_entries` 削除（`ON DELETE CASCADE` 不使用）を実行し、DB コミット成功後にのみ対象管理コピー画像を削除する。他記録・他ゲーム・ゲーム本体・端末の元画像には一切触れない。
+  - **任意項目全省略・日付のみ記録の永続化と必須制約・データ保全（FR-M07）**:
+    - 既存スキーマ（v3: `adventure_entries` / `media_assets`）を変更せず非破壊のまま維持する。
+    - `comment` および `next_time_memo` はいずれも `TEXT NULL` 許容であり、未入力・空文字・半角/全角スペース・タブ・改行のみの入力は新規登録（`saveEntry`）および編集更新（`updateEntry`）の双方で空文字ではなく `NULL` として正規化保存する。写真未選択（0枚）時は `media_assets` に不要行を一切作成しない。
+    - 一方、必須項目である `game_id`（`CHECK (length(trim(game_id)) > 0)` およびトランザクション内 `games` 存在確認）と `played_on`（`CHECK (length(trim(played_on)) > 0)` および ISO-8601 実在日形式）は引き続き厳格に検証し、削除済み・未存在ゲームへの孤立レコード作成を拒否する。
+    - 任意項目全省略の日付のみ記録を追加しても、同一ゲームの既存記録・添付画像・過去の直近次回メモ（`getLatestEntryWithNextTimeMemo` 参照対象）・他ゲーム記録・端末の元画像は一切変更・消失しない。既存記録を編集して全任意項目をクリアした場合のみ、DB コミット成功後に当該記録から外された旧管理コピー画像だけを削除する。
 <!-- trace: AC-TMGR-46-3: data-design -->
 <!-- trace: AC-TMGR-45-3: data-design -->
 <!-- trace: AC-TMGR-47-3: data-design -->
@@ -155,6 +161,9 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
 <!-- trace: AC-TMGR-50-1: data-design -->
 <!-- trace: AC-TMGR-50-2: data-design -->
 <!-- trace: AC-TMGR-50-3: data-design -->
+<!-- trace: AC-TMGR-51-1: data-design -->
+<!-- trace: AC-TMGR-51-2: data-design -->
+<!-- trace: AC-TMGR-51-3: data-design -->
 
 ## 6. 変更履歴
 
@@ -166,3 +175,4 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_entry_sort
 | 2026-12-02 | TMGR-95  | FR-M04 / TMGR-48 対応（`played_on`/`updated_at` 部分更新・既存複合インデックスによる時系列ソート・スキーマ非破壊維持と添付画像/本文保全を明記） |
 | 2026-12-02 | TMGR-97  | FR-M05 / TMGR-49 対応（`next_time_memo` の NULL 許容・改行保持・スキーマ非破壊維持・基本再開カード向け直近次回メモ参照クエリと未登録時 `null` 返却を明記） |
 | 2026-12-08 | TMGR-98  | FR-M06 / TMGR-50 対応（編集時のトランザクション更新・新規コピー補償削除・コミット後旧管理コピー削除、単一記録の段階削除と管理コピー削除を明記） |
+| 2026-12-19 | TMGR-101 | FR-M07 / TMGR-51 対応（任意項目全省略・空白のみ入力時の `NULL` 永続化・`media_assets` 0件維持・必須制約維持・既存記録と直近次回メモおよび元画像の保全を明記） |

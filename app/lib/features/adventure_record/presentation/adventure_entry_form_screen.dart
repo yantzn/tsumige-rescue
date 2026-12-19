@@ -9,7 +9,7 @@ import '../domain/adventure_image_picker.dart';
 import '../domain/media_asset.dart';
 import 'adventure_record_controller.dart';
 
-/// SC-06: 冒険記録の登録・編集画面（FR-M01〜FR-M06）
+/// SC-06: 冒険記録の登録・編集画面（FR-M01〜FR-M07）
 class AdventureEntryFormScreen extends StatefulWidget {
   const AdventureEntryFormScreen({
     super.key,
@@ -445,7 +445,8 @@ class _AdventureEntryFormScreenState extends State<AdventureEntryFormScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '思い出は、短い一言からでも残せます。',
+                  '思い出は、短い一言からでも、写真や文章なしの日付だけでも残せます。',
+                  key: Key('adventure_form_optional_guidance'),
                   style: TextStyle(
                     fontSize: 14,
                     height: 1.5,

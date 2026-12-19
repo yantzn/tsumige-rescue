@@ -1,6 +1,6 @@
-# 詳細設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力・編集/削除機能
+# 詳細設計書: ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力・編集/削除・任意項目省略機能
 
-対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96）、TMGR-49 / TMGR-97（統合元 TMGR-99）、TMGR-50 / TMGR-98（統合元 TMGR-102） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04・FR-M05・FR-M06
+対象チケット: TMGR-46 / TMGR-88（統合元 TMGR-90）、TMGR-45 / TMGR-94（統合元 TMGR-91）、TMGR-47 / TMGR-93（統合元 TMGR-92）、TMGR-48 / TMGR-95（統合元 TMGR-96）、TMGR-49 / TMGR-97（統合元 TMGR-99）、TMGR-50 / TMGR-98（統合元 TMGR-102）、TMGR-51 / TMGR-101（統合元 TMGR-100） / 機能要件: FR-M01・FR-M02・FR-M03・FR-M04・FR-M05・FR-M06・FR-M07
 
 <!-- trace: FR-M01: detailed-design -->
 <!-- trace: FR-M02: detailed-design -->
@@ -8,6 +8,7 @@
 <!-- trace: FR-M04: detailed-design -->
 <!-- trace: FR-M05: detailed-design -->
 <!-- trace: FR-M06: detailed-design -->
+<!-- trace: FR-M07: detailed-design -->
 
 ## 1. 責務と依存関係
 
@@ -30,7 +31,7 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
     - `Future<void> validateCandidateFile(String sourcePath)`（選択直後の事前検証用：存在・容量・マジックバイト検証）
   - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
 - **`app/lib/features/adventure_record/domain/adventure_entry.dart`**（Domain層）
-  - 責務: 冒険記録エンティティ `AdventureEntry` の定義（`mediaAssets: List<MediaAsset>` を保持、既定は空リスト `const []`）、必須項目バリデーション、日付正規化、改行保持任意項目正規化、次回メモ有無判定 `bool get hasNextTimeMemo`（`nextTimeMemo != null && nextTimeMemo!.trim().isNotEmpty`）、日付修正用 `updatePlayedOn(DateTime playedOn, {DateTime? now})`、編集更新用 `copyWithUpdate({required DateTime playedOn, String? comment, String? nextTimeMemo, required List<MediaAsset> mediaAssets, DateTime? now})`（`id`・`gameId`・`createdAt` 不変、`comment`/`nextTimeMemo` 改行保持正規化・空欄クリア、`updatedAt` 更新）、DB Map 相互変換。
+  - 責務: 冒険記録エンティティ `AdventureEntry` の定義（`mediaAssets: List<MediaAsset>` を保持、既定は空リスト `const []`）、必須項目バリデーション（`id`・`gameId` 空拒否）、日付正規化、改行保持任意項目正規化、任意項目有無判定（`bool get hasComment`、`bool get hasNextTimeMemo`、`bool get hasMedia`、`bool get isDateOnly`＝`!hasComment && !hasNextTimeMemo && !hasMedia`）、日付修正用 `updatePlayedOn(DateTime playedOn, {DateTime? now})`、編集更新用 `copyWithUpdate({required DateTime playedOn, String? comment, String? nextTimeMemo, required List<MediaAsset> mediaAssets, DateTime? now})`（`id`・`gameId`・`createdAt` 不変、`comment`/`nextTimeMemo` 改行保持正規化・空欄クリア、`updatedAt` 更新）、DB Map 相互変換。
   - 依存: Dart 標準ライブラリおよび `media_asset.dart`。
 - **`app/lib/features/adventure_record/domain/adventure_entry_repository.dart`**（Domain層）
   - 責務: `AdventureEntryRepository` 抽象インターフェース。
@@ -86,9 +87,9 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
       4. DB 保存に失敗した場合、`createdPaths` を `deleteManagedFiles` で補償削除し、エラーメッセージを設定して `null` を返す。
     - `Future<String?> resolveMediaFilePath(String relativePath)`: UI の画像表示用に安全にファイルパスを解決する（View が `path_provider` やファイルシステムを直接操作しないようにする）。
 - **`app/lib/features/adventure_record/presentation/adventure_entry_form_screen.dart`**（SC-06）
-  - 責務: 対象ゲームを引継ぎ、冒険日・写真（複数枚選択・プレビュー・選択解除・例外通知）・感想・次回メモを入力して `AdventureRecordController.createEntry` を呼び出す。
+  - 責務: 対象ゲームを引継ぎ、新規登録および編集モードで冒険日・写真（複数枚選択・既存/新規プレビュー・選択解除・例外通知）・感想・次回メモを入力し、任意保存案内のもと全任意項目未入力や編集全クリアでも必須エラーとせず `AdventureRecordController.createEntry` / `updateEntry` を呼び出す。
 - **`app/lib/features/game_library/presentation/game_detail_screen.dart`**（SC-05 拡張）
-  - 責務: 冒険記録一覧カードに保存済み画像（`entry.mediaAssets`）を `sortOrder` 順で表示する。ファイル欠損・デコードエラー時は代替プレースホルダーを表示してクラッシュを防ぐ。
+  - 責務: 冒険記録一覧カードにドメインプロパティ（`hasMedia`・`hasComment`・`hasNextTimeMemo`・`isDateOnly`）を用いて保存済み画像（`sortOrder` 順・欠損時代替枠）・感想・次回メモ・日付のみ表示（`Key('adventure_entry_date_only_${entry.id}')`）を描画し、日付変更・編集・削除確認ダイアログ操作を提供する。
 
 ## 2. ドメインモデルと正規化・検証仕様
 
@@ -124,25 +125,33 @@ class AdventureEntry {
 - `AdventureEntry.create(...)`:
   - 既存の `id` / `gameId` / `playedOn` / `comment` / `nextTimeMemo` 検証・正規化を維持し、`mediaAssets` は不変リストとして保持する。
   - `_normalizeOptionalMultiline(String? value)` は `null` または空白・改行・全角スペースのみ（`value.trim().isEmpty`）の場合は `null` を返す。本文がある場合は、貼り付け等で混入し得る `\r\n` および `\r` を `\n` へ統一し、内容・連続空行・インデント・記号・絵文字を改変せず保持する。
-  - 既存レコード読込（`AdventureEntry.fromMap`）では保存済み文字列をそのまま復元し、既存データを改変しない。
-    <!-- trace: AC-TMGR-46-1: detailed-design -->
-    <!-- trace: AC-TMGR-46-2: detailed-design -->
-    <!-- trace: AC-TMGR-45-1: detailed-design -->
-    <!-- trace: AC-TMGR-45-2: detailed-design -->
-    <!-- trace: AC-TMGR-47-1: detailed-design -->
-    <!-- trace: AC-TMGR-47-2: detailed-design -->
-    <!-- trace: AC-TMGR-48-1: detailed-design -->
-    <!-- trace: AC-TMGR-48-2: detailed-design -->
-    <!-- trace: AC-TMGR-49-1: detailed-design -->
-    <!-- trace: AC-TMGR-49-2: detailed-design -->
-    <!-- trace: AC-TMGR-50-1: detailed-design -->
-    <!-- trace: AC-TMGR-50-2: detailed-design -->
+  - 任意項目有無判定プロパティをドメインの単一真実として提供する:
+    - `bool get hasComment => comment != null && comment!.trim().isNotEmpty;`
+    - `bool get hasNextTimeMemo => nextTimeMemo != null && nextTimeMemo!.trim().isNotEmpty;`
+    - `bool get hasMedia => mediaAssets.isNotEmpty;`
+    - `bool get isDateOnly => !hasComment && !hasNextTimeMemo && !hasMedia;`
+  - 既存レコード読込（`AdventureEntry.fromMap`）では保存済み文字列をそのまま復元し、既存データを改変しない。万一空白のみの文字列が保存されていた場合も、`hasComment` / `hasNextTimeMemo` / `isDateOnly` が安全に未設定として判定する。
+
+<!-- trace: AC-TMGR-46-1: detailed-design -->
+<!-- trace: AC-TMGR-46-2: detailed-design -->
+<!-- trace: AC-TMGR-45-1: detailed-design -->
+<!-- trace: AC-TMGR-45-2: detailed-design -->
+<!-- trace: AC-TMGR-47-1: detailed-design -->
+<!-- trace: AC-TMGR-47-2: detailed-design -->
+<!-- trace: AC-TMGR-48-1: detailed-design -->
+<!-- trace: AC-TMGR-48-2: detailed-design -->
+<!-- trace: AC-TMGR-49-1: detailed-design -->
+<!-- trace: AC-TMGR-49-2: detailed-design -->
+<!-- trace: AC-TMGR-50-1: detailed-design -->
+<!-- trace: AC-TMGR-50-2: detailed-design -->
+<!-- trace: AC-TMGR-51-1: detailed-design -->
+<!-- trace: AC-TMGR-51-2: detailed-design -->
 
 ## 3. 画面状態遷移とイベント処理
 
-### 3.1 SC-06（冒険記録の登録画面）の画像選択・保存フロー
+### 3.1 SC-06（冒険記録の登録・編集画面）の画像選択・任意入力・保存フロー
 
-1. 初期状態: `_selectedImages = []`（空リスト）、`_isPickingImages = false`、`_isSubmitting = false`。
+1. 初期状態と任意入力仕様: `_selectedImages = []`（空リスト）、`_isPickingImages = false`、`_isSubmitting = false`。導入案内文（`Key('adventure_form_optional_guidance')`）で写真や文章なしの日付のみ保存が可能であることを明示し、感想・出来事入力欄（`Key('adventure_comment_field')`）および次回プレイメモ入力欄（`Key('adventure_next_memo_field')`）はいずれも `keyboardType: TextInputType.multiline`、`textInputAction: TextInputAction.newline`、任意保存案内（`helperText`）を備え、空欄または空白のみのままでもエラーにせず保存できる。
 2. 「画像を選ぶ」／「画像を追加」タップ:
    - `_isSubmitting` または `_isPickingImages` が `true` の場合は多重起動を抑止する。
    - `_isPickingImages = true` とし、`widget.controller.pickImages()` を呼び出す。
@@ -155,41 +164,45 @@ class AdventureEntry {
    - `_selectedImages` から対象候補のみを除去する。端末の元画像には一切触れない。
 4. 「保存する」タップ:
    - `_isSubmitting = true` とし、`widget.controller.createEntry(..., selectedImages: _selectedImages)` を実行する。
+   - 写真0枚・感想空欄（または空白/改行のみ）・次回メモ空欄（または空白/改行のみ）でも必須バリデーションエラーを出さず、また直前に写真選択の取消・アクセス拒否・読込失敗エラー（`_photoErrorMessage`）が発生していた場合でも写真なし・文章なしの日付のみ保存を妨げない。
    - 成功時: `SnackBar('冒険記録を保存しました')` を表示して SC-05 へ戻る。
-   - 失敗時: `_isSubmitting = false` に戻し、封蝋エラー通知を表示して SC-06 に留まり、`_selectedImages`・感想・次回メモをすべて保持する。
+   - 失敗時: `_isSubmitting = false` に戻し、封蝋エラー通知を表示して SC-06 に留まり、選択日付・`_selectedImages`・感想・次回メモをすべて保持する。
 5. 「キャンセル」または戻るタップ:
    - 書き込みを行わず SC-05 へ戻る。
 6. 編集モード（`initialEntry != null`）:
    - 初期値に `initialEntry.playedOn`・`comment`・`nextTimeMemo`・`mediaAssets`（既存保存済み画像リスト）を読み込む。AppBar タイトルは「冒険記録の編集」、主ボタンは「更新する」、完了通知は「冒険記録を更新しました」とする。
    - 既存保存済み画像は `resolveMediaFilePath` 経由でプレビュー表示し（欠損時は代替枠表示）、各カードの「外す」（`Key('adventure_existing_photo_remove_${asset.id}')`）は編集画面上のリストから外すのみ（保存まで DB・ファイルは削除しない）。既存・新規ともに 0 枚時は空状態案内を表示する。
-   - 「更新する」押下で `widget.controller.updateEntry(...)` を実行し、失敗時は封蝋エラー通知を表示して SC-06 に留まり入力・既存残存画像・新規選択画像を保持する。
+   - 既存の画像・感想・次回メモをすべて外し・空欄（または空白/改行のみ）にして「更新する」を押下した場合も必須エラーとせず、`comment: null`・`nextTimeMemo: null`・`mediaAssets: []` として更新保存する。
+   - 「更新する」押下で `widget.controller.updateEntry(...)` を実行し、失敗時は封蝋エラー通知を表示して SC-06 に留まり選択日付・入力・既存残存画像・新規選択画像を保持する。
 
 ### 3.2 SC-05（ゲーム詳細画面）の保存済み画像・感想表示・編集/削除
 
-1. `_AdventureEntryCard` は `entry.mediaAssets` が1件以上ある場合、`sortOrder` 順で画像サムネイル帯を表示する。
-2. 各画像は `adventureRecordController.resolveMediaFilePath(asset.originalPath)` 経由で解決されたファイルパスから表示し、`cacheWidth` を指定してメモリ使用量を抑える。
-3. ファイルが存在しない場合、パス解決に失敗した場合、または `Image.file` の `errorBuilder` が呼ばれた場合は、クラッシュさせず「画像を読み込めませんでした」の古書調代替枠を表示する。
-4. 感想・出来事（`entry.comment`）および次回プレイメモ（`entry.nextTimeMemo`）はそれぞれ有効な本文があるとき（次回プレイメモは `entry.hasNextTimeMemo`）のみ表示し、`maxLines` や `overflow` による省略を行わず複数行・改行をそのまま表示する（感想表示ウィジェットには `Key('adventure_entry_comment_${entry.id}')`、次回プレイメモ領域には `Key('adventure_entry_next_memo_section_${entry.id}')`、次回プレイメモ本文には `Key('adventure_entry_next_memo_${entry.id}')` を付与）。未入力時はメモ領域自体を表示せず、架空の予定を補完しない。
-5. SC-06 の感想・出来事入力欄（`Key('adventure_comment_field')`）および次回プレイメモ入力欄（`Key('adventure_next_memo_field')`）はいずれも `keyboardType: TextInputType.multiline`、`textInputAction: TextInputAction.newline`、任意保存案内（`helperText`）を備え、空欄または空白のみのままでもエラーにせず保存できる。
+1. `_AdventureEntryCard` および削除確認ダイアログのスニペット生成は、ドメインプロパティ `entry.hasMedia`・`entry.hasComment`・`entry.hasNextTimeMemo`・`entry.isDateOnly` を参照し、UI 側の重複判定を排除する。
+2. `_AdventureEntryCard` は `entry.hasMedia` が `true` の場合、`sortOrder` 順で画像サムネイル帯を表示する。
+3. 各画像は `adventureRecordController.resolveMediaFilePath(asset.originalPath)` 経由で解決されたファイルパスから表示し、`cacheWidth` を指定してメモリ使用量を抑える。
+4. ファイルが存在しない場合、パス解決に失敗した場合、または `Image.file` の `errorBuilder` が呼ばれた場合は、クラッシュさせず「画像を読み込めませんでした」の古書調代替枠を表示する。
+5. 感想・出来事（`entry.hasComment`）および次回プレイメモ（`entry.hasNextTimeMemo`）はそれぞれ有効な本文があるときのみ表示し、`maxLines` や `overflow` による省略を行わず複数行・改行をそのまま表示する（感想表示ウィジェットには `Key('adventure_entry_comment_${entry.id}')`、次回プレイメモ領域には `Key('adventure_entry_next_memo_section_${entry.id}')`、次回プレイメモ本文には `Key('adventure_entry_next_memo_${entry.id}')` を付与）。未入力時はメモ領域自体を表示せず、架空の予定を補完しない。`entry.isDateOnly` が `true` の場合は `Key('adventure_entry_date_only_${entry.id}')` を付与した「日付のみの冒険記録」を表示し、画像のみ／感想のみ／次回メモのみの記録には表示しない。
 6. `_AdventureEntryCard` は「日付を変更」（`Key('adventure_entry_edit_date_${entry.id}')`）、「編集」（`Key('adventure_entry_edit_${entry.id}')`）、「削除」（`Key('adventure_entry_delete_${entry.id}')`、封蝋の深紅）を備え、いずれもタップ領域 48dp 以上とし、ゲーム削除・日付ピッカー・記録削除進行中または `adventureCtrl.isBusy` の間は無効化する。
    - 「編集」タップ: `AdventureEntryFormScreen(game: currentGame, controller: adventureCtrl, initialEntry: entry)` へ遷移する。
-   - 「削除」タップ: 確認ダイアログ（タイトル「冒険記録を削除しますか？」、対象ゲーム名・冒険日・写真枚数・本文抜粋（本文未入力時は「日付のみの冒険記録」または次回メモ有無を案内）・「削除すると元に戻せません。端末の元の写真ファイルは削除されません。」、`Key('adventure_entry_delete_cancel_button')`、`Key('adventure_entry_delete_confirm_button')`）を表示する。キャンセル時は一切変更せず、削除確定時は `adventureCtrl.deleteEntry(...)` を実行し、成功時は「冒険記録を削除しました」を通知して一覧・件数・最終記録日（最後の 1 件削除時は 0 件空状態・`未記録`）を更新する。失敗時は封蝋の深紅でエラー通知し既存データを保持する。
+   - 「削除」タップ: 確認ダイアログ（タイトル「冒険記録を削除しますか？」、対象ゲーム名・冒険日・写真枚数・本文抜粋（本文未入力時は `entry.hasMedia` に応じて「写真のみの冒険記録」または「日付のみの冒険記録」を案内）・「削除すると元に戻せません。端末の元の写真ファイルは削除されません。」、`Key('adventure_entry_delete_cancel_button')`、`Key('adventure_entry_delete_confirm_button')`）を表示する。キャンセル時は一切変更せず、削除確定時は `adventureCtrl.deleteEntry(...)` を実行し、成功時は「冒険記録を削除しました」を通知して一覧・件数・最終記録日（最後の 1 件削除時は 0 件空状態・`未記録`）を更新する。失敗時は封蝋の深紅でエラー通知し既存データを保持する。
 
 ## 4. 異常時の処理とデータ保全
 
 - **選択取消**: 状態変化なし。既存の選択済み画像、入力テキスト、端末の元画像、既存記録をすべて保持する。
-- **アクセス拒否**: 封蝋エラー通知を表示。アプリをクラッシュさせず、写真なしでの保存や既存データ閲覧を継続できる。
-- **読み込み失敗（存在しない・空ファイル・非対応形式・20MB超過・IOエラー）**: 対象画像を拒否しエラー通知を表示。元画像・他の有効な選択画像・既存記録を保持する。
-- **保存途中の部分失敗（コピー失敗・DB失敗）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。端末の元画像・既存 DB レコード・既存の管理コピー画像には一切影響を与えず、SC-06 に留まって入力中の複数行感想・次回メモ・選択画像を保持する。
+- **アクセス拒否**: 封蝋エラー通知を表示。アプリをクラッシュさせず、写真なし・文章なしでの日付のみ保存や既存データ閲覧を継続できる。
+- **読み込み失敗（存在しない・空ファイル・非対応形式・20MB超過・IOエラー）**: 対象画像を拒否しエラー通知を表示。元画像・他の有効な選択画像・既存記録を保持し、写真なし・文章なしでの日付のみ保存も継続できる。
+- **保存途中の部分失敗（コピー失敗・DB失敗・削除済みゲーム）**: 今回新規作成した管理コピーファイルのみを補償削除し、DB をロールバックする。日付のみ記録の保存失敗時も封蝋エラー通知を表示して SC-06 に留まり選択日付を維持する。端末の元画像・既存 DB レコード・既存の管理コピー画像・過去の次回プレイメモ参照には一切影響を与えない。
 - **保存後のファイル欠損**: 欠損を安全にハンドリングして代替表示を行い、同一記録の日付・感想・次回メモや他の記録の表示を維持する。
 - **日付修正キャンセル・未存在記録・DB更新失敗**: 日付ピッカーのキャンセル時は書き込みを行わない。対象記録が既に削除されている場合（`StateError`）や DB 更新失敗時はトランザクションをロールバックし、封蝋エラー通知を表示して既存の記録・感想・次回メモ・添付画像・管理コピーを一切失わない。
 - **編集・削除時の対象未存在・DB更新/削除失敗・多重操作**: 編集保存または削除実行中に別操作を受け付けない（`isBusy` + 画面状態ガード）。編集保存で対象記録が未存在（`StateError`）または DB 失敗した場合は、今回新規コピーした画像のみ補償削除し、外す予定だった既存管理コピー画像・既存 DB・端末元画像をすべて保護して SC-06 に留まり入力内容を保持する。削除確認ダイアログのキャンセル時は一切削除せず、削除実行で対象未存在・DB 失敗が発生した場合も封蝋エラー通知を表示して他記録・既存データを保護する。
-  <!-- trace: AC-TMGR-46-3: detailed-design -->
-  <!-- trace: AC-TMGR-45-3: detailed-design -->
-  <!-- trace: AC-TMGR-47-3: detailed-design -->
-  <!-- trace: AC-TMGR-48-3: detailed-design -->
-  <!-- trace: AC-TMGR-49-3: detailed-design -->
-  <!-- trace: AC-TMGR-50-3: detailed-design -->
+
+<!-- trace: AC-TMGR-46-3: detailed-design -->
+<!-- trace: AC-TMGR-45-3: detailed-design -->
+<!-- trace: AC-TMGR-47-3: detailed-design -->
+<!-- trace: AC-TMGR-48-3: detailed-design -->
+<!-- trace: AC-TMGR-49-3: detailed-design -->
+<!-- trace: AC-TMGR-50-3: detailed-design -->
+<!-- trace: AC-TMGR-51-3: detailed-design -->
 
 ## 5. 変更履歴
 
@@ -201,3 +214,4 @@ class AdventureEntry {
 | 2026-12-02 | TMGR-95  | FR-M04 / TMGR-48 対応（`AdventureEntry.updatePlayedOn`、`AdventureEntryRepository.updateEntryDate`、`AdventureRecordController.updateEntryDate`、SC-05 カードの日付変更ボタンとピッカー連携）を追加                                                                  |
 | 2026-12-02 | TMGR-97  | FR-M05 / TMGR-49 対応（`AdventureEntry.hasNextTimeMemo`、`AdventureEntryRepository.getLatestEntryWithNextTimeMemo`、`AdventureRecordController.latestNextTimeMemoEntryForGame`、SC-06 次回メモ任意案内、SC-05 次回メモ表示キー付与・未入力時非表示）を追加           |
 | 2026-12-08 | TMGR-98  | FR-M06 / TMGR-50 対応（`AdventureEntry.copyWithUpdate`、`MediaAsset.copyWith`、`AdventureEntryRepository.updateEntry`/`deleteEntry`、`AdventureRecordController.updateEntry`/`deleteEntry`/`isBusy`、SC-06 編集モード、SC-05 編集/削除ボタンと確認ダイアログ）を追加 |
+| 2026-12-19 | TMGR-101 | FR-M07 / TMGR-51 対応（`AdventureEntry.hasComment`/`hasMedia`/`isDateOnly` 追加、SC-06 任意保存案内 `Key('adventure_form_optional_guidance')`・写真エラー後の日付のみ保存継続・編集全クリア、SC-05 判定統一と `Key('adventure_entry_date_only_${entry.id}')` 追加） |

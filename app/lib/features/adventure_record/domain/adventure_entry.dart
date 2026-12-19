@@ -134,9 +134,18 @@ class AdventureEntry {
     return '$y/$m/$d';
   }
 
+  /// 有効な感想・出来事が登録されているか判定する（未入力・空白のみは false）
+  bool get hasComment => comment != null && comment!.trim().isNotEmpty;
+
   /// 有効な次回プレイメモが登録されているか判定する（未入力・空白のみは false）
   bool get hasNextTimeMemo =>
       nextTimeMemo != null && nextTimeMemo!.trim().isNotEmpty;
+
+  /// 添付画像が1枚以上登録されているか判定する
+  bool get hasMedia => mediaAssets.isNotEmpty;
+
+  /// 画像・感想・次回メモがいずれも未設定（日付のみの記録）か判定する
+  bool get isDateOnly => !hasComment && !hasNextTimeMemo && !hasMedia;
 
   /// ISO-8601 日付文字列（YYYY-MM-DD）からローカル日付へ復元する
   static DateTime parseIsoDate(String value) {
