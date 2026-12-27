@@ -1,0 +1,134 @@
+# 詳細設計書: ゲーム別冒険アルバム閲覧機能
+
+対象チケット: TMGR-52 / TMGR-103（統合元 TMGR-106） / 機能要件: FR-A01
+
+<!-- trace: FR-A01: detailed-design -->
+
+## 1. 責務と依存関係
+
+Feature-first MVVM に従い、依存方向を `presentation → domain ← data` に統一する。`domain` は Flutter・`sqflite`・`dart:io` に依存しない。View（Screen / Widget）は SQLite やファイルパス操作を直接行わず、`AdventureAlbumController` を介して状態参照・パス解決を行う。
+
+- **`app/lib/features/adventure_album/domain/game_album_summary.dart`**（Domain 層）
+  - 責務: SC-18 ゲーム別アルバム一覧 1 件分の集計エンティティ `GameAlbumSummary` を定義する。
+  - フィールド: `game: Game`, `entryCount: int`（0以上、`entryCount < 0` は `ArgumentError`）, `latestPlayedOn: DateTime?`（日付正規化済み）, `coverMediaAsset: MediaAsset?`。
+  - プロパティ: `bool get hasEntries => entryCount > 0`, `bool get hasCoverMedia => coverMediaAsset != null`, `String get formattedLatestPlayedOn`（`latestPlayedOn` あり時は `YYYY/MM/DD`、なし時は `'まだ記録なし'`）。
+  - 依存: Dart 標準ライブラリ、`game_library/domain/game.dart`、`adventure_record/domain/adventure_entry.dart`、`adventure_record/domain/media_asset.dart`。
+- **`app/lib/features/adventure_album/domain/adventure_album_repository.dart`**（Domain 層）
+  - 責務: ゲーム別アルバム閲覧用の読み取り専用リポジトリ抽象インターフェース `AdventureAlbumRepository`。
+    - `Future<List<GameAlbumSummary>> getGameAlbumSummaries()`
+    - `Future<Game?> getGameById(String gameId)`
+    - `Future<List<AdventureEntry>> getAlbumEntriesByGameId(String gameId)`
+  - 依存: Dart 標準ライブラリ、Domain エンティティのみ。
+- **`app/lib/features/adventure_album/data/local_adventure_album_repository.dart`**（Data 層）
+  - 責務: `AdventureAlbumRepository` の SQLite（`AppDatabase` v3）読み取り専用実装 `LocalAdventureAlbumRepository`。
+  - `getGameAlbumSummaries()`:
+    1. `games` を `ORDER BY created_at DESC, id ASC` で全件取得。0件なら即座に空リストを返す。
+    2. `adventure_entries` から `SELECT game_id, COUNT(*) AS entry_count, MAX(played_on) AS latest_played_on FROM adventure_entries GROUP BY game_id` を 1 クエリで集計。
+    3. `media_assets m INNER JOIN adventure_entries e ON e.id = m.entry_id` を `ORDER BY e.played_on DESC, e.created_at DESC, e.id ASC, m.sort_order ASC, m.id ASC` で取得し、`game_id` ごとに最初に出現した `MediaAsset` を代表写真マップへ格納（N+1 クエリなし）。
+    4. 各 `Game` に対し集計結果と代表写真を組み合わせて `GameAlbumSummary` リストを返す（記録0件のゲームも `entryCount: 0, latestPlayedOn: null, coverMediaAsset: null` として必ず含める）。
+  - `getGameById(String gameId)`:
+    - `gameId.trim().isEmpty` なら `ArgumentError` を送出。
+    - `games` を `WHERE id = ?` で検索し、存在すれば `Game.fromMap`、なければ `null` を返す。
+  - `getAlbumEntriesByGameId(String gameId)`:
+    - `gameId.trim().isEmpty` なら `ArgumentError` を送出。
+    - `adventure_entries` を `WHERE game_id = ? ORDER BY played_on DESC, created_at DESC, id ASC` で取得。
+    - 0件なら空リストを返す。
+    - 1件以上あれば `media_assets m INNER JOIN adventure_entries e ON e.id = m.entry_id WHERE e.game_id = ? ORDER BY m.entry_id ASC, m.sort_order ASC, m.id ASC` で画像参照を一括取得し、対応する `AdventureEntry` へ結合して返す（別ゲームの記録・画像は一切取得・混入しない）。
+  - 依存: `sqflite`、`AppDatabase`、Domain 層。書き込み系 SQL は一切実行しない。
+- **`app/lib/features/adventure_album/presentation/adventure_album_controller.dart`**（Presentation 層・状態管理）
+  - 責務: `ChangeNotifier` による SC-18 一覧集計状態と SC-07 ゲーム別アルバム状態（`gameId` 単位キャッシュ）の管理、非同期レース抑止、および `MediaStorageService.resolveManagedFilePath` の委譲。
+  - 依存: `flutter/foundation.dart`、Domain 層（`AdventureAlbumRepository`, `GameAlbumSummary`, `Game`, `AdventureEntry`, `MediaStorageService`）。Data 層や `sqflite`・`dart:io` に依存しない。
+- **`app/lib/features/adventure_album/presentation/album_media_thumbnail.dart`**（Presentation 層・共通表示部品）
+  - 責務: `MediaAsset` の管理コピー画像を `AdventureAlbumController.resolveMediaFilePath` 経由で非同期解決し、`Image.file`（`cacheWidth` 制限付き）で表示する `StatefulWidget`。
+  - ライフサイクル契約: `initState` で解決 `Future<String?>` を初期化し、`didUpdateWidget` で `oldWidget.asset.originalPath != widget.asset.originalPath || oldWidget.controller != widget.controller` の場合は必ず解決 `Future` を再生成して新しい代表写真・添付画像へ追従する。
+  - カスタマイズ・防御契約: `width`・`height`・`cacheWidth`・`borderRadius`・`imageKey` に加え、`WidgetBuilder missingBuilder` を受け取り、SC-07 用（「画像を読み込めませんでした」代替枠、`Key('album_entry_media_missing_${asset.id}')`）と SC-18 表紙用（古書表紙アイコン枠、`Key('album_summary_cover_placeholder_${gameId}')`）の欠損表示を切り替えられるようにする。`FutureBuilder` で `snapshot.hasError || snapshot.data == null` の場合、および `Image.file` の `errorBuilder` 発火時はいずれも例外を伝播させず `missingBuilder(context)` へフォールバックする。
+- **`app/lib/features/adventure_album/presentation/adventure_album_screen.dart`**（Presentation 層・SC-07）
+  - 引数契約: `required Game game`, `required AdventureAlbumController controller`, `AdventureRecordController? adventureRecordController`, `bool openedFromAlbumList = false`。
+  - 責務: 対象ゲーム（`game.id`）の冒険アルバム画面。対象未存在・初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・記録0件空状態・記録あり一覧（古書ページ風カード）・SC-06 への直接記録導線・起点に応じた戻る導線（`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')` 表示）を提供。
+- **`app/lib/features/adventure_album/presentation/adventure_album_list_screen.dart`**（Presentation 層・SC-18）
+  - 引数契約: `required AdventureAlbumController controller`, `GameController? gameController`, `AdventureRecordController? adventureRecordController`。
+  - 責務: ゲーム別アルバム一覧画面。初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・登録ゲーム0件空状態（`gameController != null` 時に SC-04 へ `popOnCreate: true` で遷移）・ゲーム別アルバムカード一覧（タップで `adventureRecordController` と `openedFromAlbumList: true` を引き継いで SC-07 へ遷移し、復帰時に `loadAlbumSummaries()` で再同期）を提供。
+- **既存画面の最小拡張**:
+  - `game_detail_screen.dart`（SC-05）: `adventureAlbumController` 任意引数を追加し、非 `null` 時に「アルバムを見る」ボタン（`Key('game_detail_album_button')`）で SC-07（`openedFromAlbumList: false`）へ遷移。編集時の `GameFormScreen` へも `adventureAlbumController` を引き継ぐ。ゲーム削除成功時に `adventureAlbumController?.clearCacheForGame(currentGame.id)` を呼び出す。
+  - `game_form_screen.dart`（SC-04）: `adventureAlbumController` 任意引数および `bool popOnCreate = false` を追加。新規登録成功時は、`popOnCreate == true` の場合 `Navigator.of(context).pop(savedGame)` で呼び出し元（SC-18）へ直接復帰し、`popOnCreate == false`（既定・SC-03 起点等）の場合は既存の `pushReplacement` で `GameDetailScreen` へ遷移する際に `adventureAlbumController: widget.adventureAlbumController` を引き継ぐ。
+  - `game_shelf_screen.dart`（SC-03）: `adventureAlbumController` 任意引数を追加し、非 `null` 時に AppBar 右上へ「アルバム一覧」アイコンボタン（`Key('shelf_album_list_button')`）を配置して SC-18（`controller`, `gameController`, `adventureRecordController` を引き継ぎ）へ遷移。`_openRegisterForm()`（SC-04）および `_openGameDetail()`（SC-05）へも `adventureAlbumController` を引き継ぐ。
+  - `main.dart`: `LocalAdventureAlbumRepository` と `AdventureAlbumController` を初期化し、`TsumigeRescueApp` へ注入。
+
+## 2. 状態遷移・インターフェース仕様
+
+### 2.1 `AdventureAlbumController` 状態管理契約
+
+すべての `gameId` 引数は Controller 入口および Repository 入口で `gameId.trim()` 正規化を統一適用する。空文字・空白のみは Controller では安全に未存在判定、Repository では `ArgumentError` とする。また、世代カウンタ（`_summaryLoadGeneration` / `_albumLoadGenerationByGameId[normalizedId]`）が最新世代と一致しない場合、**正常応答の反映・例外捕捉時のエラー設定・`finally` でのローディングフラグ解除・`notifyListeners()` のすべてをスキップ**し、古い非同期処理が進行中または先行完了した最新世代の状態を上書きしないことを保証する。
+
+| 状態 / メソッド | 型 / シグネチャ | 仕様 |
+| --- | --- | --- |
+| `summaries` | `List<GameAlbumSummary>` | SC-18 アルバム一覧キャッシュ（不変リスト）。初期値は空 |
+| `isLoadingSummaries` | `bool` | SC-18 集計読み込み中フラグ |
+| `hasLoadedSummaries` | `bool` | SC-18 の初回ロードが 1 回以上完了（成功または失敗）したか |
+| `summariesErrorMessage` | `String?` | SC-18 読み込み失敗メッセージ（成功時 `null`） |
+| `loadAlbumSummaries()` | `Future<void>` | 世代カウンタを進め、`isLoadingSummaries = true`・エラークリア後に全ゲーム集計を読み込む。最新世代一致時のみ結果またはエラー `'アルバム一覧の取得に失敗しました'` を反映し、`hasLoadedSummaries = true`・`isLoadingSummaries = false` を確定する。失敗時は既存の `_summaries` を消去せず保持する |
+| `gameForAlbum(String gameId)` | `Game?` | `gameId.trim()` に対する取得済み最新ゲーム情報（未取得・空白のみ時は `null`） |
+| `entriesForGame(String gameId)` | `List<AdventureEntry>` | `gameId.trim()` の冒険記録キャッシュ（不変リスト） |
+| `isLoadingAlbum(String gameId)` | `bool` | `gameId.trim()` の読み込み中フラグ |
+| `hasLoadedAlbum(String gameId)` | `bool` | `gameId.trim()` のロードが 1 回以上完了（成功または失敗）したか |
+| `isGameNotFound(String gameId)` | `bool` | `gameId.trim()` が空または存在しない／削除済みと確定したか |
+| `albumErrorForGame(String gameId)` | `String?` | `gameId.trim()` の読み込み失敗メッセージ |
+| `loadAlbumForGame(String gameId)` | `Future<void>` | `normalizedId = gameId.trim()` に対して、(1) 空文字なら即座に未存在確定（`isGameNotFound == true`・`hasLoadedAlbum == true`）、(2) 世代カウンタを進めローディング開始・エラークリア後、`getGameById(normalizedId)` を実行。(3) `null` なら未存在確定＋該当キャッシュ除去。(4) 存在すれば `getAlbumEntriesByGameId(normalizedId)` を実行しキャッシュ更新。例外発生時は最新世代一致時のみ既存キャッシュを保持したまま `'冒険アルバムの取得に失敗しました'` を設定する。旧世代完了・失敗時は一切状態更新しない |
+| `resolveMediaFilePath(String relativePath)` | `Future<String?>` | `_mediaStorageService?.resolveManagedFilePath(relativePath)` を呼び出す。未設定または例外時は `null` を返す（画面クラッシュ防止） |
+| `clearCacheForGame(String gameId)` | `void` | ゲーム削除時などに `gameId.trim()` のキャッシュ・ロード済みフラグ・エラー・一覧該当要素を安全に除去し `notifyListeners()` |
+
+<!-- trace: AC-TMGR-52-1: detailed-design -->
+<!-- trace: AC-TMGR-52-2: detailed-design -->
+
+### 2.2 SC-07 画面状態分岐（優先順位）
+
+SC-07 で対象ゲームを表示する際は常に `final currentGame = controller.gameForAlbum(gameId) ?? widget.game` を参照し、対象ゲーム情報バー（件数・最終記録日等）は状態分岐と連動して描画する。
+
+1. **対象ゲーム削除済み／未存在**: `isGameNotFound == true` → `Key('album_game_not_found_state')`（「このゲームは見つかりませんでした」案内と `Key('album_not_found_back_button')`）のみを表示し、対象ゲーム情報バー・記録一覧・記録追加ボタンは描画しない。
+2. **初回読み込み中／キャッシュ空再試行中**: `(!hasLoadedAlbum && errorMessage == null) || (isLoading && entries.isEmpty)` → ローディングインジケータのみを表示し、対象ゲーム情報バー（「0件」「未記録」）・空状態・記録追加ボタンは描画しない（初回フレームおよびキャッシュ空での再試行中に空状態へ誤遷移しないことを保証）。
+3. **読み込み失敗（キャッシュ空時）**: `errorMessage != null && entries.isEmpty` → `Key('album_error_state')` と `Key('album_retry_button')` のみを表示し、対象ゲーム情報バー（「0件」「未記録」）・記録追加ボタンは描画しない（データ消失の誤認を防止）。
+4. **読み込み失敗（既存キャッシュあり時）**: 対象ゲーム情報バー（`currentGame`、キャッシュ件数、最終記録日、`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')`）＋上部に `Key('album_error_banner')` と `Key('album_retry_button')` ＋既存の記録一覧・記録追加ボタンを維持表示する。
+5. **記録0件（ロード完了確定の空状態）**: 対象ゲーム情報バー（`0件` / `未記録`）＋古書ページ風空状態カード `Key('album_empty_state')` ＋「冒険を記録する」ボタン `Key('album_empty_add_record_button')`（`adventureRecordController != null` 時）を表示する。
+6. **記録あり（ロード完了確定）**: 対象ゲーム情報バー（件数・最終記録日）＋古書ページ風カード一覧 `Key('album_entries_list')` ＋「冒険を記録する」ボタン `Key('album_add_record_button')`（`adventureRecordController != null` 時）を表示する。各カードで日付・順序（`i / N`）・写真（`AlbumMediaThumbnail`、欠損時代替）・感想（改行保持）・次回メモ（非公開ラベル、未入力時非表示）・日付のみ表記（`isDateOnly` 時 `Key('album_entry_date_only_${entry.id}')`）を描画する。
+
+### 2.3 SC-18 画面状態分岐（優先順位）
+
+1. **初回読み込み中／キャッシュ空再試行中**: `(!hasLoadedSummaries && summariesErrorMessage == null) || (isLoadingSummaries && summaries.isEmpty)` → ローディングインジケータ表示（初回フレーム・キャッシュ空再試行中の空状態誤遷移を防止）。
+2. **読み込み失敗（キャッシュ空時）**: `summariesErrorMessage != null && summaries.isEmpty` → `Key('album_list_error_state')` と `Key('album_list_retry_button')` を表示。
+3. **読み込み失敗（既存キャッシュあり時）**: 上部に `Key('album_list_error_banner')` と `Key('album_list_retry_button')` を表示しつつ、既存の一覧を維持表示。
+4. **登録ゲーム0件（ロード完了確定の空状態）**: `summaries.isEmpty` → `Key('album_list_empty_state')` と「ゲームを登録する」ボタン `Key('album_list_register_game_button')`（`gameController != null` 時、SC-04 へ `popOnCreate: true` で遷移）を表示。
+5. **登録ゲームあり**: `Key('album_list_view')` に対象ゲームごとの `GameAlbumSummary` カードを表示し、タップで対象 `summary.game`・`openedFromAlbumList: true`・`adventureRecordController` を渡して SC-07 へ遷移。
+
+### 2.4 SC-07 / SC-18 / SC-05 / SC-04 / SC-03 の画面遷移と再同期
+
+- **SC-03 → SC-18（アルバム一覧）**:
+  - `GameShelfScreen` ヘッダーの `Key('shelf_album_list_button')` から `AdventureAlbumListScreen(controller: albumController, gameController: gameController, adventureRecordController: adventureRecordController)` へ遷移する。
+- **SC-03 → SC-04（ゲーム新規登録）→ SC-05（ゲーム詳細）**:
+  - `GameShelfScreen._openRegisterForm()` は `GameFormScreen(controller: gameController, adventureRecordController: adventureRecordController, adventureAlbumController: adventureAlbumController)` を `popOnCreate: false`（既定）で開く。登録成功時は `pushReplacement` 先の `GameDetailScreen` へ `adventureAlbumController` を引き継ぐため、登録直後の SC-05 でも「アルバムを見る」ボタンと削除時キャッシュ同期が有効に機能する。
+- **SC-18（0件空状態）→ SC-04（ゲーム登録）→ SC-18 復帰同期**:
+  - `AdventureAlbumListScreen` は `GameFormScreen(controller: gameController, adventureRecordController: adventureRecordController, adventureAlbumController: controller, popOnCreate: true)` を `await Navigator.push<Game?>` で開く。
+  - 新規登録成功時は `Navigator.pop(savedGame)` で SC-18 へ直接復帰するため、`await` が完了したタイミングで `controller.loadAlbumSummaries()` を確実に再実行し、登録したゲームのアルバムカード（`記録：0件` / `最終：まだ記録なし`）を即時表示する。キャンセル時は `null` が返り再読込を行わず空状態を維持する。
+- **SC-18 → SC-07（ゲーム別アルバム閲覧）→ SC-18 復帰同期**:
+  - タップした `summary.game` に `openedFromAlbumList: true` と `adventureRecordController` を渡して `AdventureAlbumScreen` を開く。SC-07 上の「一覧へ戻る」（`Key('album_back_to_list_button')`）または左上戻るボタン（`Key('album_back_button')`）で `Navigator.pop()` すると SC-18 へ復帰し、`controller.loadAlbumSummaries()` を再実行して SC-07 側で追加された記録の件数・最終記録日・代表写真を即時更新する。
+- **SC-05 → SC-07（アルバム閲覧）→ SC-05 復帰**:
+  - `GameDetailScreen` の「アルバムを見る」（`Key('game_detail_album_button')`）から `AdventureAlbumScreen(game: currentGame, controller: adventureAlbumController, adventureRecordController: adventureRecordController, openedFromAlbumList: false)` を開く。SC-05 起点のため `Key('album_back_to_list_button')` は非表示とし、左上戻るボタンまたは OS 戻る操作で SC-05 へ 1 段戻る。
+- **SC-07 → SC-06（記録追加）→ SC-07 復帰同期**:
+  - `AdventureEntryFormScreen(game: currentGame, controller: adventureRecordController)` へ遷移し、`await Navigator.push<AdventureEntry?>` で保存結果（非 `null`）を受け取った場合は即座に `controller.loadAlbumForGame(currentGame.id)` を再実行して最新記録を SC-07 へ反映する（同時に `AdventureRecordController` は保存時にキャッシュ更新済みのため SC-05 側も整合する）。キャンセル／戻る時は `null` のため既存表示を維持する。
+
+## 3. 異常時の処理とデータ保全
+
+- **DB 読み込み失敗**: 例外を握りつぶして空状態に誤変換せず、必ずエラー状態またはエラーバナーを表示する。既存キャッシュがある場合は絶対にクリアしない。再試行成功時はエラーを解除し最新一覧へ復旧する。
+- **対象ゲーム削除済み／未存在**: `getGameById(gameId)` が `null` を返した場合は別ゲームの記録を取得・表示せず、専用案内画面を表示する。
+- **空 `gameId` の指定**: `LocalAdventureAlbumRepository` は `ArgumentError` を送出し、`AdventureAlbumController` は安全に未存在状態として扱いクラッシュさせない。
+- **画像ファイル欠損・不正パス**: `resolveMediaFilePath` が `null` を返すか `Image.file` の `errorBuilder` が呼ばれた場合、例外を伝播させず代替プレースホルダー（SC-07 は「画像を読み込めませんでした」枠、SC-18 表紙は古書表紙アイコン枠）を表示する。
+- **多重遷移・非同期競合**: `AdventureAlbumController` の世代カウンタで遅延レスポンスによる上書きを防止し、SC-05 では `isGameActionDisabled` により削除・編集中にアルバム画面へ誤遷移しないよう抑止する。
+- **読み取り専用保全**: アルバム関連のすべての操作で DB 書き込み・ファイル削除・元写真へのアクセスを一切行わず、既存ゲーム・冒険記録・管理コピー・端末元写真を完全に保護する。
+
+<!-- trace: AC-TMGR-52-3: detailed-design -->
+
+## 4. 変更履歴
+
+| 日付 | チケット | 内容 |
+| --- | --- | --- |
+| 2026-12-19 | TMGR-103 | 初版作成（FR-A01 / TMGR-52 / 統合元 TMGR-106：責務・依存方向・状態遷移・レース抑止・異常処理・画面遷移契約を定義） |
+| 2026-12-19 | TMGR-103 | 設計レビュー指摘対応（DR-TMGR-103-01: SC-04 引継ぎと `popOnCreate`・SC-18 引数契約追加、DR-TMGR-103-02: `hasLoadedSummaries`/`hasLoadedAlbum` と SC-07/SC-18 ローディング・エラー分岐・情報バー連動修正、DR-TMGR-103-03: `openedFromAlbumList` 起点別「一覧へ戻る」契約定義、DR-TMGR-103-04: 世代不一致全スキップと `gameId.trim()` 正規化統一、DR-TMGR-103-05: `AlbumMediaThumbnail` の `didUpdateWidget`・`missingBuilder`・エラーフォールバック契約追加） |

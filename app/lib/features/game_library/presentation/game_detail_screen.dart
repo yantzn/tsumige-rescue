@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_album/presentation/adventure_album_controller.dart';
+import '../../adventure_album/presentation/adventure_album_screen.dart';
 import '../../adventure_record/domain/adventure_entry.dart';
 import '../../adventure_record/domain/media_asset.dart';
 import '../../adventure_record/presentation/adventure_entry_form_screen.dart';
@@ -19,11 +21,13 @@ class GameDetailScreen extends StatefulWidget {
     required this.game,
     this.controller,
     this.adventureRecordController,
+    this.adventureAlbumController,
   });
 
   final Game game;
   final GameController? controller;
   final AdventureRecordController? adventureRecordController;
+  final AdventureAlbumController? adventureAlbumController;
 
   @override
   State<GameDetailScreen> createState() => _GameDetailScreenState();
@@ -396,6 +400,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
     if (deleted) {
       widget.adventureRecordController?.clearEntriesForGame(currentGame.id);
+      widget.adventureAlbumController?.clearCacheForGame(currentGame.id);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('ゲームを削除しました')));
@@ -634,8 +639,45 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         ),
                       ),
                     ],
-                    if (widget.controller != null) ...[
+                    if (widget.adventureAlbumController != null) ...[
                       SizedBox(height: adventureCtrl != null ? 12 : 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('game_detail_album_button'),
+                          onPressed: isGameActionDisabled
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (context) =>
+                                          AdventureAlbumScreen(
+                                            game: currentGame,
+                                            controller: widget
+                                                .adventureAlbumController!,
+                                            adventureRecordController:
+                                                adventureCtrl,
+                                            openedFromAlbumList: false,
+                                          ),
+                                    ),
+                                  );
+                                },
+                          icon: const Icon(
+                            Icons.auto_stories_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('アルバムを見る'),
+                        ),
+                      ),
+                    ],
+                    if (widget.controller != null) ...[
+                      SizedBox(
+                        height:
+                            (adventureCtrl != null ||
+                                widget.adventureAlbumController != null)
+                            ? 12
+                            : 24,
+                      ),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
@@ -649,6 +691,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                                         controller: widget.controller!,
                                         adventureRecordController:
                                             adventureCtrl,
+                                        adventureAlbumController:
+                                            widget.adventureAlbumController,
                                         initialGame: currentGame,
                                       ),
                                     ),
