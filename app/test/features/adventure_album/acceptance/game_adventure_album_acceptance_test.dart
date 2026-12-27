@@ -148,18 +148,24 @@ void main() {
       dbPath = p.join(tempDir.path, 'games.db');
     });
 
-    Future<void> settleWithRealIo(WidgetTester tester) async {
+    Future<void> settleWithRealIo(
+      WidgetTester tester, {
+      bool Function()? isBusy,
+    }) async {
       await tester.pump();
-      for (var i = 0; i < 50; i++) {
+      for (var i = 0; i < 60; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
         await tester.pump(const Duration(milliseconds: 50));
-        if (i >= 6 &&
+        final busy = isBusy?.call() ?? false;
+        if (i >= 12 &&
+            !busy &&
             find.byType(CircularProgressIndicator).evaluate().isEmpty) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
+          await tester.pump(const Duration(milliseconds: 50));
           break;
         }
       }
@@ -394,7 +400,19 @@ void main() {
         await tester.ensureVisible(saveEntryBtn);
         await tester.pumpAndSettle();
         await tester.tap(saveEntryBtn);
-        await settleWithRealIo(tester);
+        await settleWithRealIo(
+          tester,
+          isBusy: () =>
+              s1.recordController.isBusy ||
+              s1.albumController.isLoadingAlbum(gameA.id),
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_game_info_bar')),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
 
         expect(find.text('2件'), findsOneWidget);
         expect(find.text('日付のみの冒険記録'), findsOneWidget);
@@ -485,9 +503,16 @@ void main() {
         await settleWithRealIo(tester);
 
         expect(find.text('2件'), findsOneWidget);
+        expect(find.text('日付のみの冒険記録'), findsOneWidget);
+        final scrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.text('森の石橋を発見\n光が差し込んでいた'),
+          250,
+          scrollable: scrollable,
+        );
+        await settleWithRealIo(tester);
         expect(find.text('森の石橋を発見\n光が差し込んでいた'), findsOneWidget);
         expect(find.text('次は地下遺跡を調べる'), findsOneWidget);
-        expect(find.text('日付のみの冒険記録'), findsOneWidget);
         // 端末元画像が改変・削除されていないこと
         expect(originalPhoto.existsSync(), isTrue);
         expect(originalPhoto.readAsBytesSync(), equals(_pngBytesA));

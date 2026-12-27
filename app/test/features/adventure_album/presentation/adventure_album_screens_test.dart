@@ -7,6 +7,7 @@ import 'package:app/features/adventure_album/domain/game_album_summary.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_controller.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_list_screen.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_screen.dart';
+import 'package:app/features/adventure_album/presentation/album_media_thumbnail.dart';
 import 'package:app/features/adventure_record/data/local_media_storage_service.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry.dart';
 import 'package:app/features/adventure_record/domain/adventure_entry_repository.dart';
@@ -285,8 +286,13 @@ void main() {
         if (i >= 6 &&
             find.byType(CircularProgressIndicator).evaluate().isEmpty) {
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+            () => Future<void>.delayed(const Duration(milliseconds: 60)),
           );
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
           break;
         }
       }
@@ -423,120 +429,216 @@ void main() {
       },
     );
 
-    testWidgets('WT-A02: SC-07 記録あり表示・別ゲーム非混入・写真/欠損画像/改行感想/次回メモ/日付のみ表示', (
-      tester,
-    ) async {
-      final srcFile = File(p.join(tempDir.path, 'src.png'));
-      srcFile.writeAsBytesSync(_pngBytes1);
-      final validMedia = await tester.runAsync(
-        () => mediaStorage.importImage(
-          mediaId: 'valid-img',
-          entryId: 'e-a-1',
-          sourcePath: srcFile.path,
-          sortOrder: 0,
-        ),
-      );
-      final missingMedia = MediaAsset.create(
-        id: 'missing-img',
-        entryId: 'e-a-2',
-        originalPath: 'media/original/does_not_exist.png',
-        mimeType: 'image/png',
-        fileSizeBytes: 100,
-        sortOrder: 0,
-      );
-
-      final gameA = Game.create(id: 'game-a', title: '対象ゲームA');
-      final gameB = Game.create(id: 'game-b', title: '別ゲームB');
-      await store.saveGame(gameA);
-      await store.saveGame(gameB);
-
-      await store.saveEntry(
-        AdventureEntry.create(
-          id: 'e-a-1',
-          gameId: gameA.id,
-          playedOn: DateTime(2026, 12, 15),
-          comment: '1行目の感想\n\n3行目の感想',
-          nextTimeMemo: '次は東の塔へ行く',
-          mediaAssets: [validMedia!],
-          now: DateTime(2026, 12, 15, 10, 0),
-        ),
-      );
-      await store.saveEntry(
-        AdventureEntry.create(
-          id: 'e-a-2',
-          gameId: gameA.id,
-          playedOn: DateTime(2026, 12, 14),
-          comment: '画像欠損でも本文は読める',
-          mediaAssets: [missingMedia],
-          now: DateTime(2026, 12, 14, 10, 0),
-        ),
-      );
-      await store.saveEntry(
-        AdventureEntry.create(
-          id: 'e-a-3',
-          gameId: gameA.id,
-          playedOn: DateTime(2026, 12, 13),
-          now: DateTime(2026, 12, 13, 10, 0),
-        ),
-      );
-      await store.saveEntry(
-        AdventureEntry.create(
-          id: 'e-b-1',
-          gameId: gameB.id,
-          playedOn: DateTime(2026, 12, 16),
-          comment: '混入してはいけない別ゲームBの記録',
-          now: DateTime(2026, 12, 16, 10, 0),
-        ),
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AntiqueBookTheme.lightTheme,
-          home: AdventureAlbumScreen(
-            game: gameA,
-            controller: albumController,
-            adventureRecordController: recordController,
+    testWidgets(
+      'WT-A02: SC-07 記録あり表示・複数写真・破損画像フォールバック・別ゲーム非混入・改行感想・次回メモ・日付のみ・文字拡大耐性',
+      (tester) async {
+        final srcFile = File(p.join(tempDir.path, 'src.png'));
+        srcFile.writeAsBytesSync(_pngBytes1);
+        final validMedia = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'valid-img',
+            entryId: 'e-a-1',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
           ),
-        ),
-      );
-      await pumpWithRealIo(tester);
+        );
+        final validMediaMulti1 = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'multi-img-1',
+            entryId: 'e-a-multi',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
+          ),
+        );
+        // 管理領域内に破損バイト列のファイルを配置して Image.file の errorBuilder 経路を検証（SR-TMGR-103-02）
+        final corruptFile = File(
+          p.join(tempDir.path, 'media', 'original', 'corrupt-img.png'),
+        );
+        corruptFile.parent.createSync(recursive: true);
+        corruptFile.writeAsBytesSync(const [0xDE, 0xAD, 0xBE, 0xEF, 0x00]);
+        final corruptMedia = MediaAsset.create(
+          id: 'corrupt-img',
+          entryId: 'e-a-multi',
+          originalPath: 'media/original/corrupt-img.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 5,
+          sortOrder: 1,
+        );
+        final missingMedia = MediaAsset.create(
+          id: 'missing-img',
+          entryId: 'e-a-2',
+          originalPath: 'media/original/does_not_exist.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 100,
+          sortOrder: 0,
+        );
 
-      expect(find.text('3件'), findsOneWidget);
-      expect(find.text('2026/12/15'), findsWidgets);
-      expect(find.text('1 / 3'), findsOneWidget);
-      expect(find.text('2 / 3'), findsOneWidget);
-      expect(find.text('3 / 3'), findsOneWidget);
+        final gameA = Game.create(id: 'game-a', title: '対象ゲームA');
+        final gameB = Game.create(id: 'game-b', title: '別ゲームB');
+        await store.saveGame(gameA);
+        await store.saveGame(gameB);
 
-      // 正常画像・改行保持感想・次回メモ
-      expect(
-        find.byKey(const Key('album_entry_media_image_valid-img')),
-        findsOneWidget,
-      );
-      expect(find.text('1行目の感想\n\n3行目の感想'), findsOneWidget);
-      expect(find.text('次回プレイメモ（非公開）'), findsOneWidget);
-      expect(find.text('次は東の塔へ行く'), findsOneWidget);
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a-multi',
+            gameId: gameA.id,
+            playedOn: DateTime(2026, 12, 16),
+            comment: '複数写真と破損画像混在の記録',
+            mediaAssets: [validMediaMulti1!, corruptMedia],
+            now: DateTime(2026, 12, 16, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a-1',
+            gameId: gameA.id,
+            playedOn: DateTime(2026, 12, 15),
+            comment: '1行目の感想\n\n3行目の感想',
+            nextTimeMemo: '次は東の塔へ行く',
+            mediaAssets: [validMedia!],
+            now: DateTime(2026, 12, 15, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a-2',
+            gameId: gameA.id,
+            playedOn: DateTime(2026, 12, 14),
+            comment: '画像欠損でも本文は読める',
+            mediaAssets: [missingMedia],
+            now: DateTime(2026, 12, 14, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a-3',
+            gameId: gameA.id,
+            playedOn: DateTime(2026, 12, 13),
+            now: DateTime(2026, 12, 13, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-b-1',
+            gameId: gameB.id,
+            playedOn: DateTime(2026, 12, 17),
+            comment: '混入してはいけない別ゲームBの記録',
+            now: DateTime(2026, 12, 17, 10, 0),
+          ),
+        );
 
-      // 欠損画像でもクラッシュせず代替表示と本文表示を維持
-      expect(
-        find.byKey(const Key('album_entry_media_missing_missing-img')),
-        findsOneWidget,
-      );
-      expect(find.text('画像を読み込めませんでした'), findsOneWidget);
-      expect(find.text('画像欠損でも本文は読める'), findsOneWidget);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameA,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
 
-      // 日付のみ記録
-      expect(
-        find.byKey(const Key('album_entry_date_only_e-a-3')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('album_entry_next_memo_section_e-a-3')),
-        findsNothing,
-      );
+        expect(find.text('4件'), findsOneWidget);
+        expect(find.text('2026/12/16'), findsWidgets);
+        expect(find.text('1 / 4'), findsOneWidget);
 
-      // 別ゲームBの記録は一切混入しない
-      expect(find.text('混入してはいけない別ゲームBの記録'), findsNothing);
-    });
+        // 複数写真ギャラリー・枚数表記・正常画像＋破損バイト列 errorBuilder フォールバック（CR-TMGR-103-01, SR-TMGR-103-02）
+        expect(
+          find.byKey(const Key('album_entry_media_count_e-a-multi')),
+          findsOneWidget,
+        );
+        expect(find.text('写真 2枚'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a-multi')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_media_image_multi-img-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_media_missing_corrupt-img')),
+          findsOneWidget,
+        );
+        expect(find.text('複数写真と破損画像混在の記録'), findsOneWidget);
+
+        final scrollable = find.byType(Scrollable).first;
+
+        // 正常単一画像・改行保持感想・次回メモ
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a-1')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(find.text('2 / 4'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_entry_media_image_valid-img')),
+          findsOneWidget,
+        );
+        expect(find.text('1行目の感想\n\n3行目の感想'), findsOneWidget);
+        expect(find.text('次回プレイメモ（非公開）'), findsOneWidget);
+        expect(find.text('次は東の塔へ行く'), findsOneWidget);
+
+        // 欠損画像でもクラッシュせず代替表示と本文表示を維持
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a-2')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(find.text('3 / 4'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_entry_media_missing_missing-img')),
+          findsOneWidget,
+        );
+        expect(find.text('画像を読み込めませんでした'), findsWidgets);
+        expect(find.text('画像欠損でも本文は読める'), findsOneWidget);
+
+        // 日付のみ記録
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a-3')),
+          250,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('4 / 4'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_entry_date_only_e-a-3')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_next_memo_section_e-a-3')),
+          findsNothing,
+        );
+
+        // 別ゲームBの記録は一切混入せず、破損画像レコードもDBから消されない
+        expect(find.text('混入してはいけない別ゲームBの記録'), findsNothing);
+        expect(store.entries['e-a-multi']?.mediaAssets.length, 2);
+
+        // 狭幅画面＋文字拡大 1.6x でも複数写真付きカードがオーバーフローしない（CR-TMGR-103-03）
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 800),
+              textScaler: TextScaler.linear(1.6),
+            ),
+            child: MaterialApp(
+              theme: AntiqueBookTheme.lightTheme,
+              home: AdventureAlbumScreen(
+                game: gameA,
+                controller: albumController,
+                adventureRecordController: recordController,
+              ),
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('写真 2枚'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'WT-A03: SC-07 読み込みエラー時の0件誤表示防止・遅延再試行中の空状態誤遷移防止・キャッシュ保持バナー・削除済みゲーム安全案内',
@@ -748,10 +850,16 @@ void main() {
     );
 
     testWidgets(
-      'WT-A05: SC-18 読み込みエラー・遅延再試行中の空状態誤遷移防止・キャッシュ保持バナー・欠損代表写真の古書表紙代替',
+      'WT-A05: SC-18 読み込みエラー・遅延再試行中の空状態誤遷移防止・キャッシュ保持バナー・欠損/破損代表写真の古書表紙代替',
       (tester) async {
         final gameA = Game.create(id: 'game-a', title: '表紙欠損ゲーム');
+        final gameCorrupt = Game.create(
+          id: 'game-corrupt',
+          title: '表紙破損ゲーム',
+          createdAt: DateTime(2026, 12, 11, 10, 0),
+        );
         await store.saveGame(gameA);
+        await store.saveGame(gameCorrupt);
         await store.saveEntry(
           AdventureEntry.create(
             id: 'e-missing',
@@ -764,6 +872,29 @@ void main() {
                 originalPath: 'media/original/missing_cover.png',
                 mimeType: 'image/png',
                 fileSizeBytes: 100,
+                sortOrder: 0,
+              ),
+            ],
+          ),
+        );
+        // 実在ファイルに破損バイト列を配置し SC-18 でも Image.file の errorBuilder 経路を検証（SR-TMGR-103-02）
+        final corruptCoverFile = File(
+          p.join(tempDir.path, 'media', 'original', 'corrupt_cover.png'),
+        );
+        corruptCoverFile.parent.createSync(recursive: true);
+        corruptCoverFile.writeAsBytesSync(const [0xDE, 0xAD, 0xBE, 0xEF, 0x01]);
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-corrupt',
+            gameId: gameCorrupt.id,
+            playedOn: DateTime(2026, 12, 11),
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'corrupt-cover',
+                entryId: 'e-corrupt',
+                originalPath: 'media/original/corrupt_cover.png',
+                mimeType: 'image/png',
+                fileSizeBytes: 5,
                 sortOrder: 0,
               ),
             ],
@@ -787,7 +918,7 @@ void main() {
         expect(find.byKey(const Key('album_list_error_state')), findsOneWidget);
         expect(find.byKey(const Key('album_list_empty_state')), findsNothing);
 
-        // 2. 遅延再試行中: 空状態へ落ちずローディング維持 → 完了後、欠損代表写真は古書表紙代替
+        // 2. 遅延再試行中: 空状態へ落ちずローディング維持 → 完了後、欠損・破損代表写真とも古書表紙代替
         store.failOnGetSummaries = false;
         store.summariesGate = Completer<void>();
         await tester.tap(find.byKey(const Key('album_list_retry_button')));
@@ -808,6 +939,12 @@ void main() {
           find.byKey(const Key('album_summary_cover_placeholder_game-a')),
           findsOneWidget,
         );
+        expect(find.text('表紙破損ゲーム'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_summary_cover_placeholder_game-corrupt')),
+          findsOneWidget,
+        );
+        expect(store.entries['e-corrupt']?.mediaAssets.length, 1);
 
         // 3. キャッシュ保持中の再読込失敗: 一覧を消去せず上部にエラーバナー表示
         store.failOnGetSummaries = true;
@@ -910,6 +1047,90 @@ void main() {
           find.byKey(const Key('album_back_to_list_button')),
           findsNothing,
         );
+      },
+    );
+
+    testWidgets(
+      'WT-A07: SC-07 大量写真付き記録（50件）で SliverList.builder により遅延描画されること（SR-TMGR-103-01）',
+      (tester) async {
+        final srcFile = File(p.join(tempDir.path, 'lazy_src.png'));
+        srcFile.writeAsBytesSync(_pngBytes1);
+        final sharedAsset = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'lazy-img-shared',
+            entryId: 'e-lazy-0',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
+          ),
+        );
+
+        final gameLazy = Game.create(id: 'game-lazy', title: '大量記録ゲーム');
+        await store.saveGame(gameLazy);
+
+        for (var i = 0; i < 50; i++) {
+          final id = 'e-lazy-${i.toString().padLeft(2, '0')}';
+          await store.saveEntry(
+            AdventureEntry.create(
+              id: id,
+              gameId: gameLazy.id,
+              playedOn: DateTime(2026, 12, 1).add(Duration(days: i)),
+              comment: '遅延描画ページ #$i',
+              mediaAssets: [
+                MediaAsset.create(
+                  id: 'm-lazy-$i',
+                  entryId: id,
+                  originalPath: sharedAsset!.originalPath,
+                  mimeType: 'image/png',
+                  fileSizeBytes: sharedAsset.fileSizeBytes,
+                  sortOrder: 0,
+                ),
+              ],
+              now: DateTime(2026, 12, 1, 10, 0).add(Duration(minutes: i)),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameLazy,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
+
+        expect(find.text('50件'), findsOneWidget);
+        // 全50件同時マウントされずビューポート近傍のみ生成されること
+        final initialThumbCount = find
+            .byType(AlbumMediaThumbnail)
+            .evaluate()
+            .length;
+        expect(initialThumbCount, greaterThan(0));
+        expect(initialThumbCount, lessThan(15));
+        expect(
+          find.byKey(const Key('album_entry_card_e-lazy-00')),
+          findsNothing,
+        );
+
+        // 下端カード（最古: e-lazy-00 / 50 / 50）までスクロールすると遅延生成されて描画されること
+        final scrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-lazy-00')),
+          600,
+          maxScrolls: 60,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+
+        expect(
+          find.byKey(const Key('album_entry_card_e-lazy-00')),
+          findsOneWidget,
+        );
+        expect(find.text('50 / 50'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

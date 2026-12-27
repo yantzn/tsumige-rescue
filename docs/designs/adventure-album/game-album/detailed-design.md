@@ -44,7 +44,7 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
   - カスタマイズ・防御契約: `width`・`height`・`cacheWidth`・`borderRadius`・`imageKey` に加え、`WidgetBuilder missingBuilder` を受け取り、SC-07 用（「画像を読み込めませんでした」代替枠、`Key('album_entry_media_missing_${asset.id}')`）と SC-18 表紙用（古書表紙アイコン枠、`Key('album_summary_cover_placeholder_${gameId}')`）の欠損表示を切り替えられるようにする。`FutureBuilder` で `snapshot.hasError || snapshot.data == null` の場合、および `Image.file` の `errorBuilder` 発火時はいずれも例外を伝播させず `missingBuilder(context)` へフォールバックする。
 - **`app/lib/features/adventure_album/presentation/adventure_album_screen.dart`**（Presentation 層・SC-07）
   - 引数契約: `required Game game`, `required AdventureAlbumController controller`, `AdventureRecordController? adventureRecordController`, `bool openedFromAlbumList = false`。
-  - 責務: 対象ゲーム（`game.id`）の冒険アルバム画面。対象未存在・初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・記録0件空状態・記録あり一覧（古書ページ風カード）・SC-06 への直接記録導線・起点に応じた戻る導線（`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')` 表示）を提供。
+  - 責務: 対象ゲーム（`game.id`）の冒険アルバム画面。対象未存在・初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・記録0件空状態・記録あり一覧（`CustomScrollView` + `SliverList.builder` による遅延描画の古書ページ風カード、日付・写真枚数行の `Wrap` 折り返しによる文字拡大耐性）・SC-06 への直接記録導線・起点に応じた戻る導線（`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')` 表示）を提供。
 - **`app/lib/features/adventure_album/presentation/adventure_album_list_screen.dart`**（Presentation 層・SC-18）
   - 引数契約: `required AdventureAlbumController controller`, `GameController? gameController`, `AdventureRecordController? adventureRecordController`。
   - 責務: ゲーム別アルバム一覧画面。初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・登録ゲーム0件空状態（`gameController != null` 時に SC-04 へ `popOnCreate: true` で遷移）・ゲーム別アルバムカード一覧（タップで `adventureRecordController` と `openedFromAlbumList: true` を引き継いで SC-07 へ遷移し、復帰時に `loadAlbumSummaries()` で再同期）を提供。
@@ -132,3 +132,4 @@ SC-07 で対象ゲームを表示する際は常に `final currentGame = control
 | --- | --- | --- |
 | 2026-12-19 | TMGR-103 | 初版作成（FR-A01 / TMGR-52 / 統合元 TMGR-106：責務・依存方向・状態遷移・レース抑止・異常処理・画面遷移契約を定義） |
 | 2026-12-19 | TMGR-103 | 設計レビュー指摘対応（DR-TMGR-103-01: SC-04 引継ぎと `popOnCreate`・SC-18 引数契約追加、DR-TMGR-103-02: `hasLoadedSummaries`/`hasLoadedAlbum` と SC-07/SC-18 ローディング・エラー分岐・情報バー連動修正、DR-TMGR-103-03: `openedFromAlbumList` 起点別「一覧へ戻る」契約定義、DR-TMGR-103-04: 世代不一致全スキップと `gameId.trim()` 正規化統一、DR-TMGR-103-05: `AlbumMediaThumbnail` の `didUpdateWidget`・`missingBuilder`・エラーフォールバック契約追加） |
+| 2026-12-27 | TMGR-103 | コード／セキュリティレビュー軽微指摘対応（SR-TMGR-103-01: SC-07 記録一覧を `CustomScrollView` + `SliverList.builder` の遅延描画へ改善、CR-TMGR-103-03: `_AlbumPageCard` の日付・写真枚数行を `Wrap` 折り返し対応） |

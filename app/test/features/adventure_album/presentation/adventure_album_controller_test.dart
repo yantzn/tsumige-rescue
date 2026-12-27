@@ -188,6 +188,71 @@ void main() {
           isNot(contains('SQLITE_BUSY')),
         );
 
+        // 1b. SC-18 障害解消後の再試行復旧と世代競合抑止（CR-TMGR-103-02）
+        repo.onGetSummaries = () async => [
+          GameAlbumSummary(
+            game: game1,
+            entryCount: 2,
+            latestPlayedOn: DateTime(2026, 12, 11),
+          ),
+          GameAlbumSummary(game: game2, entryCount: 0),
+        ];
+        await controller.loadAlbumSummaries();
+        expect(controller.summariesErrorMessage, isNull);
+        expect(controller.summaries.length, 2);
+
+        final sumReq1 = Completer<List<GameAlbumSummary>>();
+        final sumReq2 = Completer<List<GameAlbumSummary>>();
+        var sumCallCount = 0;
+        repo.onGetSummaries = () {
+          sumCallCount++;
+          return sumCallCount == 1 ? sumReq1.future : sumReq2.future;
+        };
+        final sumFuture1 = controller.loadAlbumSummaries();
+        final sumFuture2 = controller.loadAlbumSummaries();
+        expect(sumCallCount, 2);
+        expect(controller.isLoadingSummaries, isTrue);
+
+        // 新世代が先行完了し、旧世代の遅延成功応答は破棄される
+        sumReq2.complete([GameAlbumSummary(game: game2, entryCount: 0)]);
+        await sumFuture2;
+        expect(controller.isLoadingSummaries, isFalse);
+        expect(controller.summaries.map((s) => s.game.id).toList(), ['g2']);
+
+        sumReq1.complete([GameAlbumSummary(game: game1, entryCount: 1)]);
+        await sumFuture1;
+        expect(controller.summaries.map((s) => s.game.id).toList(), ['g2']);
+        expect(controller.summariesErrorMessage, isNull);
+
+        // 旧世代の失敗が進行中の新世代の loading / error を壊さない
+        final sumFail1 = Completer<List<GameAlbumSummary>>();
+        final sumPending2 = Completer<List<GameAlbumSummary>>();
+        var sumCallCount2 = 0;
+        repo.onGetSummaries = () {
+          sumCallCount2++;
+          return sumCallCount2 == 1 ? sumFail1.future : sumPending2.future;
+        };
+        final sumFailFuture1 = controller.loadAlbumSummaries();
+        final sumPendingFuture2 = controller.loadAlbumSummaries();
+        expect(controller.isLoadingSummaries, isTrue);
+
+        sumFail1.completeError(Exception('古い一覧失敗'));
+        await sumFailFuture1;
+        expect(controller.isLoadingSummaries, isTrue);
+        expect(controller.summariesErrorMessage, isNull);
+
+        sumPending2.complete([
+          GameAlbumSummary(
+            game: game1,
+            entryCount: 1,
+            latestPlayedOn: DateTime(2026, 12, 10),
+          ),
+        ]);
+        await sumPendingFuture2;
+        expect(controller.isLoadingSummaries, isFalse);
+        expect(controller.summariesErrorMessage, isNull);
+        expect(controller.summaries.map((s) => s.game.id).toList(), ['g1']);
+
         // 2. SC-07 正常読み込み（前後空白付き gameId の正規化一致）→ 再読込失敗時キャッシュ保持
         repo.onGetGameById = (id) async => id == 'g1' ? game1 : null;
         repo.onGetEntries = (id) async => [entry1];
@@ -350,6 +415,26 @@ void main() {
         await controller.resolveMediaFilePath(r'media\original\m-valid-1.png'),
         isNull,
       );
+
+      // シンボリックリンクによる管理領域外脱出も遮断する（SR-TMGR-103-02）
+      final outsideSecret = File(p.join(tempDir.path, 'outside_secret.png'));
+      outsideSecret.writeAsBytesSync(_validPngBytes);
+      final evilLink = Link(
+        p.join(storageRoot.path, 'media', 'original', 'evil_link.png'),
+      );
+      var symlinkCreated = false;
+      try {
+        evilLink.createSync(outsideSecret.path);
+        symlinkCreated = true;
+      } on FileSystemException {
+        // 非特権 Windows 環境など OS がシンボリックリンク作成を許可しない場合はスキップ
+      }
+      if (symlinkCreated) {
+        expect(
+          await controller.resolveMediaFilePath('media/original/evil_link.png'),
+          isNull,
+        );
+      }
 
       // MediaStorageService 例外時も null を返してクラッシュしない
       final throwingController = AdventureAlbumController(

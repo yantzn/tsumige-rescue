@@ -166,24 +166,22 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
             actions: const [SizedBox(width: 64)],
           ),
           body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildIntroHeader(),
-                  const SizedBox(height: 16),
-                  _buildBody(
-                    context: context,
-                    currentGame: currentGame,
-                    entries: entries,
-                    isLoading: isLoading,
-                    hasLoaded: hasLoaded,
-                    isNotFound: isNotFound,
-                    errorMessage: errorMessage,
-                  ),
-                ],
-              ),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  sliver: SliverToBoxAdapter(child: _buildIntroHeader()),
+                ),
+                ..._buildBodySlivers(
+                  context: context,
+                  currentGame: currentGame,
+                  entries: entries,
+                  isLoading: isLoading,
+                  hasLoaded: hasLoaded,
+                  isNotFound: isNotFound,
+                  errorMessage: errorMessage,
+                ),
+              ],
             ),
           ),
         );
@@ -227,7 +225,7 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
     );
   }
 
-  Widget _buildBody({
+  List<Widget> _buildBodySlivers({
     required BuildContext context,
     required Game currentGame,
     required List<AdventureEntry> entries,
@@ -238,44 +236,115 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
   }) {
     // 1. 対象ゲーム削除済み／未存在
     if (isNotFound) {
-      return _buildGameNotFoundState(context);
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+          sliver: SliverToBoxAdapter(child: _buildGameNotFoundState(context)),
+        ),
+      ];
     }
 
     // 2. 初回読み込み中／キャッシュ空での再試行中
     if ((!hasLoaded && errorMessage == null) ||
         (isLoading && entries.isEmpty)) {
-      return const Padding(
-        key: Key('album_loading_indicator'),
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(
-          child: CircularProgressIndicator(
-            color: AntiqueBookColors.leatherPrimary,
+      return const [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 28),
+          sliver: SliverToBoxAdapter(
+            child: Padding(
+              key: Key('album_loading_indicator'),
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: CircularProgressIndicator(
+                  color: AntiqueBookColors.leatherPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    // 3. 読み込み失敗（キャッシュ空時）
+    if (errorMessage != null && entries.isEmpty) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+          sliver: SliverToBoxAdapter(child: _buildErrorState(errorMessage)),
+        ),
+      ];
+    }
+
+    // 4〜6. ロード完了確定 または 既存キャッシュ保持時（キャッシュ保持エラー含む）
+    final slivers = <Widget>[
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildGameInfoBar(currentGame: currentGame, entries: entries),
+              if (errorMessage != null) ...[
+                const SizedBox(height: 12),
+                _buildErrorBanner(errorMessage),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ];
+
+    if (entries.isEmpty) {
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+          sliver: SliverToBoxAdapter(child: _buildEmptyState(currentGame)),
+        ),
+      );
+      return slivers;
+    }
+
+    if (widget.adventureRecordController != null) {
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: ElevatedButton.icon(
+              key: const Key('album_add_record_button'),
+              onPressed: _isOpeningRecordForm
+                  ? null
+                  : () => _handleAddRecord(currentGame),
+              icon: const Icon(Icons.edit_note_outlined, size: 20),
+              label: const Text('冒険を記録する'),
+            ),
           ),
         ),
       );
     }
 
-    // 3. 読み込み失敗（キャッシュ空時）
-    if (errorMessage != null && entries.isEmpty) {
-      return _buildErrorState(errorMessage);
-    }
-
-    // 4〜6. ロード完了確定 または 既存キャッシュ保持時（キャッシュ保持エラー含む）
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildGameInfoBar(currentGame: currentGame, entries: entries),
-        if (errorMessage != null) ...[
-          const SizedBox(height: 12),
-          _buildErrorBanner(errorMessage),
-        ],
-        const SizedBox(height: 16),
-        if (entries.isEmpty)
-          _buildEmptyState(currentGame)
-        else
-          _buildEntriesContent(currentGame: currentGame, entries: entries),
-      ],
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        sliver: SliverList.builder(
+          key: const Key('album_entries_list'),
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _AlbumPageCard(
+                gameTitle: currentGame.title,
+                entry: entries[index],
+                pageIndex: index + 1,
+                totalPages: entries.length,
+                controller: widget.controller,
+              ),
+            );
+          },
+        ),
+      ),
     );
+
+    return slivers;
   }
 
   Widget _buildGameInfoBar({
@@ -605,45 +674,6 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
       ),
     );
   }
-
-  Widget _buildEntriesContent({
-    required Game currentGame,
-    required List<AdventureEntry> entries,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.adventureRecordController != null) ...[
-          ElevatedButton.icon(
-            key: const Key('album_add_record_button'),
-            onPressed: _isOpeningRecordForm
-                ? null
-                : () => _handleAddRecord(currentGame),
-            icon: const Icon(Icons.edit_note_outlined, size: 20),
-            label: const Text('冒険を記録する'),
-          ),
-          const SizedBox(height: 16),
-        ],
-        Column(
-          key: const Key('album_entries_list'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < entries.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _AlbumPageCard(
-                  gameTitle: currentGame.title,
-                  entry: entries[i],
-                  pageIndex: i + 1,
-                  totalPages: entries.length,
-                  controller: widget.controller,
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
 }
 
 class _NotebookPageShell extends StatelessWidget {
@@ -783,35 +813,48 @@ class _AlbumPageCard extends StatelessWidget {
           ],
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.calendar_today_outlined,
-                size: 15,
-                color: AntiqueBookColors.antiqueGold,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                entry.formattedPlayedOn,
-                key: Key('album_entry_date_${entry.id}'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AntiqueBookColors.leatherPrimary,
+              Expanded(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 15,
+                          color: AntiqueBookColors.antiqueGold,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          entry.formattedPlayedOn,
+                          key: Key('album_entry_date_${entry.id}'),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AntiqueBookColors.leatherPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (hasMedia && entry.mediaAssets.length > 1)
+                      Text(
+                        '写真 ${entry.mediaAssets.length}枚',
+                        key: Key('album_entry_media_count_${entry.id}'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AntiqueBookColors.inkSecondary,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (hasMedia && entry.mediaAssets.length > 1) ...[
-                const SizedBox(width: 10),
-                Text(
-                  '写真 ${entry.mediaAssets.length}枚',
-                  key: Key('album_entry_media_count_${entry.id}'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AntiqueBookColors.inkSecondary,
-                  ),
-                ),
-              ],
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 '$pageIndex / $totalPages',
                 key: Key('album_entry_page_number_${entry.id}'),
