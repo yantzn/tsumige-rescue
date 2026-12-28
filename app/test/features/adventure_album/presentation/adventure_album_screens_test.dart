@@ -617,26 +617,51 @@ void main() {
         expect(find.text('混入してはいけない別ゲームBの記録'), findsNothing);
         expect(store.entries['e-a-multi']?.mediaAssets.length, 2);
 
-        // 狭幅画面＋文字拡大 1.6x でも複数写真付きカードがオーバーフローしない（CR-TMGR-103-03）
+        // 実幅 360dp の狭幅画面＋文字拡大 1.6x でも複数写真付きカードがオーバーフローしない（CR-TMGR-103-03）
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
         await tester.pumpWidget(
-          MediaQuery(
-            data: const MediaQueryData(
-              size: Size(360, 800),
-              textScaler: TextScaler.linear(1.6),
+          MaterialApp(
+            key: const ValueKey('narrow_text_scale_app'),
+            theme: AntiqueBookTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.6)),
+              child: child!,
             ),
-            child: MaterialApp(
-              theme: AntiqueBookTheme.lightTheme,
-              home: AdventureAlbumScreen(
-                game: gameA,
-                controller: albumController,
-                adventureRecordController: recordController,
-              ),
+            home: AdventureAlbumScreen(
+              game: gameA,
+              controller: albumController,
+              adventureRecordController: recordController,
             ),
           ),
         );
         await pumpWithRealIo(tester);
+
+        final narrowScrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a-multi')),
+          200,
+          scrollable: narrowScrollable,
+        );
+        await pumpWithRealIo(tester);
+
         expect(tester.takeException(), isNull);
+        expect(
+          tester.getSize(find.byType(AdventureAlbumScreen)).width,
+          lessThanOrEqualTo(360),
+        );
+        expect(
+          tester
+              .getSize(find.byKey(const Key('album_entry_card_e-a-multi')))
+              .width,
+          lessThanOrEqualTo(360),
+        );
         expect(find.text('写真 2枚'), findsOneWidget);
+        expect(find.text('1 / 4'), findsOneWidget);
       },
     );
 

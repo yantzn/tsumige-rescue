@@ -431,8 +431,8 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
             spacing: 16,
             runSpacing: 4,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text(
                     '冒険記録：',
@@ -452,8 +452,8 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                   ),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text(
                     '最終記録日：',
@@ -812,11 +812,15 @@ class _AlbumPageCard extends StatelessWidget {
             _buildPhotoFrame(context),
           ],
           const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Wrap(
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Wrap(
                   spacing: 10,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -830,13 +834,15 @@ class _AlbumPageCard extends StatelessWidget {
                           color: AntiqueBookColors.antiqueGold,
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          entry.formattedPlayedOn,
-                          key: Key('album_entry_date_${entry.id}'),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AntiqueBookColors.leatherPrimary,
+                        Flexible(
+                          child: Text(
+                            entry.formattedPlayedOn,
+                            key: Key('album_entry_date_${entry.id}'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AntiqueBookColors.leatherPrimary,
+                            ),
                           ),
                         ),
                       ],
@@ -853,18 +859,17 @@ class _AlbumPageCard extends StatelessWidget {
                       ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '$pageIndex / $totalPages',
-                key: Key('album_entry_page_number_${entry.id}'),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AntiqueBookColors.inkSecondary,
+                Text(
+                  '$pageIndex / $totalPages',
+                  key: Key('album_entry_page_number_${entry.id}'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (hasComment) ...[
             const SizedBox(height: 12),
