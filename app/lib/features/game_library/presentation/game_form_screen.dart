@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_album/presentation/adventure_album_controller.dart';
 import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
 import 'game_controller.dart';
@@ -11,12 +12,16 @@ class GameFormScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.adventureRecordController,
+    this.adventureAlbumController,
     this.initialGame,
+    this.popOnCreate = false,
   });
 
   final GameController controller;
   final AdventureRecordController? adventureRecordController;
+  final AdventureAlbumController? adventureAlbumController;
   final Game? initialGame;
+  final bool popOnCreate;
 
   @override
   State<GameFormScreen> createState() => _GameFormScreenState();
@@ -79,7 +84,7 @@ class _GameFormScreenState extends State<GameFormScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_isEditing ? 'ゲーム情報を更新しました' : 'ゲームを登録しました')),
       );
-      if (_isEditing) {
+      if (_isEditing || widget.popOnCreate) {
         Navigator.of(context).pop(savedGame);
       } else {
         // 詳細画面へ遷移し、戻ったときは登録画面も閉じる
@@ -89,6 +94,7 @@ class _GameFormScreenState extends State<GameFormScreen> {
               game: savedGame!,
               controller: widget.controller,
               adventureRecordController: widget.adventureRecordController,
+              adventureAlbumController: widget.adventureAlbumController,
             ),
           ),
         );

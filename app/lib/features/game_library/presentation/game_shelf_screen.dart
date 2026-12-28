@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme/antique_book_theme.dart';
+import '../../adventure_album/presentation/adventure_album_controller.dart';
+import '../../adventure_album/presentation/adventure_album_list_screen.dart';
 import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../domain/game.dart';
 import 'game_controller.dart';
@@ -13,10 +15,12 @@ class GameShelfScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.adventureRecordController,
+    this.adventureAlbumController,
   });
 
   final GameController controller;
   final AdventureRecordController? adventureRecordController;
+  final AdventureAlbumController? adventureAlbumController;
 
   @override
   State<GameShelfScreen> createState() => _GameShelfScreenState();
@@ -68,6 +72,7 @@ class _GameShelfScreenState extends State<GameShelfScreen> {
         builder: (context) => GameFormScreen(
           controller: _controller,
           adventureRecordController: widget.adventureRecordController,
+          adventureAlbumController: widget.adventureAlbumController,
         ),
       ),
     );
@@ -79,6 +84,21 @@ class _GameShelfScreenState extends State<GameShelfScreen> {
         builder: (context) => GameDetailScreen(
           game: game,
           controller: _controller,
+          adventureRecordController: widget.adventureRecordController,
+          adventureAlbumController: widget.adventureAlbumController,
+        ),
+      ),
+    );
+  }
+
+  void _openAlbumList() {
+    final albumCtrl = widget.adventureAlbumController;
+    if (albumCtrl == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => AdventureAlbumListScreen(
+          controller: albumCtrl,
+          gameController: _controller,
           adventureRecordController: widget.adventureRecordController,
         ),
       ),
@@ -117,6 +137,52 @@ class _GameShelfScreenState extends State<GameShelfScreen> {
                 ),
               ],
             ),
+            actions: [
+              if (widget.adventureAlbumController != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Center(
+                    child: Tooltip(
+                      message: 'アルバム一覧',
+                      child: Semantics(
+                        button: true,
+                        label: 'アルバム一覧',
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const Key('shelf_album_list_button'),
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _openAlbumList,
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Center(
+                                child: Ink(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: AntiqueBookColors.paperSurface,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: AntiqueBookColors.borderDefault,
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.auto_stories_outlined,
+                                    size: 20,
+                                    color: AntiqueBookColors.leatherPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
           body: SafeArea(
             child: Column(
