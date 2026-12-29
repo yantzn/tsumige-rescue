@@ -7,10 +7,11 @@ import '../../adventure_record/presentation/adventure_entry_form_screen.dart';
 import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../../game_library/domain/game.dart';
 import '../../game_library/presentation/play_status_badge.dart';
+import '../domain/album_date_group.dart';
 import 'adventure_album_controller.dart';
 import 'album_media_thumbnail.dart';
 
-/// SC-07: ゲーム別冒険アルバム画面（FR-A01）
+/// SC-07: ゲーム別冒険アルバム画面（FR-A01・FR-A02）
 class AdventureAlbumScreen extends StatefulWidget {
   const AdventureAlbumScreen({
     super.key,
@@ -90,6 +91,9 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
         final currentGame =
             widget.controller.gameForAlbum(gameId) ?? widget.game;
         final entries = widget.controller.entriesForGame(gameId);
+        final dateGroups = widget.controller.dateGroupsForGame(gameId);
+        final timelineOrder = widget.controller.timelineOrderForGame(gameId);
+        final latestPlayedOn = widget.controller.latestPlayedOnForGame(gameId);
         final isLoading = widget.controller.isLoadingAlbum(gameId);
         final hasLoaded = widget.controller.hasLoadedAlbum(gameId);
         final isNotFound = widget.controller.isGameNotFound(gameId);
@@ -176,6 +180,9 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                   context: context,
                   currentGame: currentGame,
                   entries: entries,
+                  dateGroups: dateGroups,
+                  timelineOrder: timelineOrder,
+                  latestPlayedOn: latestPlayedOn,
                   isLoading: isLoading,
                   hasLoaded: hasLoaded,
                   isNotFound: isNotFound,
@@ -229,6 +236,9 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
     required BuildContext context,
     required Game currentGame,
     required List<AdventureEntry> entries,
+    required List<AlbumDateGroup> dateGroups,
+    required AlbumTimelineOrder timelineOrder,
+    required DateTime? latestPlayedOn,
     required bool isLoading,
     required bool hasLoaded,
     required bool isNotFound,
@@ -283,7 +293,12 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildGameInfoBar(currentGame: currentGame, entries: entries),
+              _buildGameInfoBar(
+                currentGame: currentGame,
+                entryCount: entries.length,
+                dateCount: dateGroups.length,
+                latestPlayedOn: latestPlayedOn,
+              ),
               if (errorMessage != null) ...[
                 const SizedBox(height: 12),
                 _buildErrorBanner(errorMessage),
@@ -307,7 +322,7 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
     if (widget.adventureRecordController != null) {
       slivers.add(
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           sliver: SliverToBoxAdapter(
             child: ElevatedButton.icon(
               key: const Key('album_add_record_button'),
@@ -324,21 +339,71 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
 
     slivers.add(
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        sliver: SliverToBoxAdapter(
+          child: _buildTimelineOrderBar(
+            gameId: currentGame.id,
+            currentOrder: timelineOrder,
+          ),
+        ),
+      ),
+    );
+
+    final timelineItems = _flattenDateGroups(
+      dateGroups: dateGroups,
+      totalEntries: entries.length,
+    );
+
+    slivers.add(
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
         sliver: SliverList.builder(
           key: const Key('album_entries_list'),
-          itemCount: entries.length,
+          itemCount: timelineItems.length,
           itemBuilder: (context, index) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: _AlbumPageCard(
-                gameTitle: currentGame.title,
-                entry: entries[index],
-                pageIndex: index + 1,
-                totalPages: entries.length,
-                controller: widget.controller,
-              ),
-            );
+            final item = timelineItems[index];
+            return switch (item) {
+              _AlbumDateHeaderItem(:final group, :final isFirstGroup) =>
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: isFirstGroup ? 0 : 8,
+                    bottom: 10,
+                  ),
+                  child: _DateSectionHeader(group: group),
+                ),
+              _AlbumEntryRowItem(
+                :final entry,
+                :final indexInDate,
+                :final totalInDate,
+                :final globalPageIndex,
+                :final totalPages,
+                :final isLastInGroup,
+              ) =>
+                Padding(
+                  padding: EdgeInsets.only(bottom: isLastInGroup ? 16 : 12),
+                  child: Container(
+                    margin: const EdgeInsets.only(left: 7),
+                    padding: const EdgeInsets.only(left: 11),
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        left: BorderSide(
+                          color: AntiqueBookColors.borderDefault,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                    child: _AlbumPageCard(
+                      gameTitle: currentGame.title,
+                      entry: entry,
+                      pageIndex: globalPageIndex,
+                      totalPages: totalPages,
+                      indexInDate: indexInDate,
+                      totalInDate: totalInDate,
+                      controller: widget.controller,
+                    ),
+                  ),
+                ),
+            };
           },
         ),
       ),
@@ -347,9 +412,111 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
     return slivers;
   }
 
+  List<_AlbumTimelineItem> _flattenDateGroups({
+    required List<AlbumDateGroup> dateGroups,
+    required int totalEntries,
+  }) {
+    final items = <_AlbumTimelineItem>[];
+    var globalPageIndex = 0;
+    for (var gIdx = 0; gIdx < dateGroups.length; gIdx++) {
+      final group = dateGroups[gIdx];
+      items.add(_AlbumDateHeaderItem(group: group, isFirstGroup: gIdx == 0));
+      for (var eIdx = 0; eIdx < group.entries.length; eIdx++) {
+        globalPageIndex++;
+        items.add(
+          _AlbumEntryRowItem(
+            entry: group.entries[eIdx],
+            indexInDate: eIdx + 1,
+            totalInDate: group.entryCount,
+            globalPageIndex: globalPageIndex,
+            totalPages: totalEntries,
+            isLastInGroup: eIdx == group.entries.length - 1,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  Widget _buildTimelineOrderBar({
+    required String gameId,
+    required AlbumTimelineOrder currentOrder,
+  }) {
+    return Container(
+      key: const Key('album_timeline_order_bar'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.paperSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.swap_vert_rounded,
+                size: 18,
+                color: AntiqueBookColors.antiqueGold,
+              ),
+              SizedBox(width: 6),
+              Text(
+                '表示順',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _TimelineOrderButton(
+                buttonKey: const Key('album_order_newest_button'),
+                label: AlbumTimelineOrder.newestFirst.label,
+                selected: currentOrder == AlbumTimelineOrder.newestFirst,
+                onTap: () => widget.controller.setTimelineOrder(
+                  gameId,
+                  AlbumTimelineOrder.newestFirst,
+                ),
+              ),
+              _TimelineOrderButton(
+                buttonKey: const Key('album_order_oldest_button'),
+                label: AlbumTimelineOrder.oldestFirst.label,
+                selected: currentOrder == AlbumTimelineOrder.oldestFirst,
+                onTap: () => widget.controller.setTimelineOrder(
+                  gameId,
+                  AlbumTimelineOrder.oldestFirst,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    final normalized = AdventureEntry.normalizeDate(date);
+    final y = normalized.year.toString().padLeft(4, '0');
+    final m = normalized.month.toString().padLeft(2, '0');
+    final d = normalized.day.toString().padLeft(2, '0');
+    return '$y/$m/$d';
+  }
+
   Widget _buildGameInfoBar({
     required Game currentGame,
-    required List<AdventureEntry> entries,
+    required int entryCount,
+    required int dateCount,
+    required DateTime? latestPlayedOn,
   }) {
     return Container(
       key: const Key('album_game_info_bar'),
@@ -442,8 +609,29 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                     ),
                   ),
                   Text(
-                    '${entries.length}件',
+                    '$entryCount件',
                     key: const Key('album_entry_count'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AntiqueBookColors.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text(
+                    '冒険日数：',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AntiqueBookColors.inkSecondary,
+                    ),
+                  ),
+                  Text(
+                    '$dateCount日',
+                    key: const Key('album_date_group_count'),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -463,7 +651,9 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                     ),
                   ),
                   Text(
-                    entries.isEmpty ? '未記録' : entries.first.formattedPlayedOn,
+                    latestPlayedOn == null
+                        ? '未記録'
+                        : _formatDate(latestPlayedOn),
                     key: const Key('album_last_played_on'),
                     style: const TextStyle(
                       fontSize: 13,
@@ -780,12 +970,186 @@ class _AlbumRibbon extends StatelessWidget {
   }
 }
 
+sealed class _AlbumTimelineItem {
+  const _AlbumTimelineItem();
+}
+
+final class _AlbumDateHeaderItem extends _AlbumTimelineItem {
+  const _AlbumDateHeaderItem({required this.group, required this.isFirstGroup});
+
+  final AlbumDateGroup group;
+  final bool isFirstGroup;
+}
+
+final class _AlbumEntryRowItem extends _AlbumTimelineItem {
+  const _AlbumEntryRowItem({
+    required this.entry,
+    required this.indexInDate,
+    required this.totalInDate,
+    required this.globalPageIndex,
+    required this.totalPages,
+    required this.isLastInGroup,
+  });
+
+  final AdventureEntry entry;
+  final int indexInDate;
+  final int totalInDate;
+  final int globalPageIndex;
+  final int totalPages;
+  final bool isLastInGroup;
+}
+
+class _TimelineOrderButton extends StatelessWidget {
+  const _TimelineOrderButton({
+    required this.buttonKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Key buttonKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      key: buttonKey,
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        backgroundColor: selected
+            ? AntiqueBookColors.leatherPrimary
+            : AntiqueBookColors.paperSurface,
+        foregroundColor: selected
+            ? AntiqueBookColors.onLeather
+            : AntiqueBookColors.inkPrimary,
+        side: BorderSide(
+          color: selected
+              ? AntiqueBookColors.leatherPrimary
+              : AntiqueBookColors.borderDefault,
+          width: 1.2,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      child: Semantics(
+        selected: selected,
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+class _DateSectionHeader extends StatelessWidget {
+  const _DateSectionHeader({required this.group});
+
+  final AlbumDateGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMultiple = group.hasMultipleEntries;
+
+    return Container(
+      key: Key('album_date_section_${group.dateKey}'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AntiqueBookColors.agedPaperSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isMultiple
+              ? AntiqueBookColors.leatherPrimary
+              : AntiqueBookColors.borderDefault,
+          width: 1.2,
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: AntiqueBookColors.leatherPrimary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AntiqueBookColors.paperSurface,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.calendar_today_outlined,
+                size: 15,
+                color: AntiqueBookColors.antiqueGold,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  group.formattedDate,
+                  key: Key('album_date_section_title_${group.dateKey}'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                    color: AntiqueBookColors.inkPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: isMultiple
+                  ? AntiqueBookColors.leatherPrimary
+                  : AntiqueBookColors.paperSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isMultiple
+                    ? AntiqueBookColors.leatherPrimary
+                    : AntiqueBookColors.borderDefault,
+                width: 1,
+              ),
+            ),
+            child: Text(
+              'この日 ${group.entryCount}件',
+              key: Key('album_date_section_count_${group.dateKey}'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isMultiple
+                    ? AntiqueBookColors.onLeather
+                    : AntiqueBookColors.inkSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AlbumPageCard extends StatelessWidget {
   const _AlbumPageCard({
     required this.gameTitle,
     required this.entry,
     required this.pageIndex,
     required this.totalPages,
+    required this.indexInDate,
+    required this.totalInDate,
     required this.controller,
   });
 
@@ -793,6 +1157,8 @@ class _AlbumPageCard extends StatelessWidget {
   final AdventureEntry entry;
   final int pageIndex;
   final int totalPages;
+  final int indexInDate;
+  final int totalInDate;
   final AdventureAlbumController controller;
 
   @override
@@ -855,6 +1221,30 @@ class _AlbumPageCard extends StatelessWidget {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AntiqueBookColors.inkSecondary,
+                        ),
+                      ),
+                    if (totalInDate > 1)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AntiqueBookColors.agedPaperSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AntiqueBookColors.leatherPrimary,
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          '同日 $indexInDate / $totalInDate',
+                          key: Key('album_entry_same_day_order_${entry.id}'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AntiqueBookColors.leatherPrimary,
+                          ),
                         ),
                       ),
                   ],

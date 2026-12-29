@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:app/app/theme/antique_book_theme.dart';
 import 'package:app/features/adventure_album/domain/adventure_album_repository.dart';
+import 'package:app/features/adventure_album/domain/album_date_group.dart';
 import 'package:app/features/adventure_album/domain/game_album_summary.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_controller.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_list_screen.dart';
@@ -1155,6 +1156,872 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('50 / 50'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('WT-A08: FR-A02 日付見出し・同日複数記録無欠落表示・時系列順切替・最終記録日不変・SC-07 同日記録追加即時反映', (
+      tester,
+    ) async {
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        final targetDay = DateTime(2026, 11, 22);
+        final olderDay = DateTime(2026, 11, 20);
+        const targetKey = '2026-11-22';
+        const olderKey = '2026-11-20';
+
+        final srcFile = File(p.join(tempDir.path, 'same_day.png'));
+        srcFile.writeAsBytesSync(_pngBytes1);
+        final mediaToday = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'same-day-img-1',
+            entryId: 'e-t-3',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
+          ),
+        );
+
+        final gameA = Game.create(id: 'game-a', title: '時系列検証ゲームA');
+        final gameB = Game.create(id: 'game-b', title: '別ゲームB');
+        await store.saveGame(gameA);
+        await store.saveGame(gameB);
+
+        // 2026/11/22 に3件（写真＋感想、感想＋次回メモ、日付のみ）＋2026/11/20 に1件＋別ゲームBに同日1件
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-older',
+            gameId: gameA.id,
+            playedOn: olderDay,
+            comment: '2日前の冒険記録',
+            now: DateTime.utc(2026, 11, 20, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-t-1',
+            gameId: gameA.id,
+            playedOn: targetDay,
+            // 日付のみ記録（最古作成）
+            now: DateTime.utc(2026, 11, 22, 9, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-t-2',
+            gameId: gameA.id,
+            playedOn: targetDay,
+            comment: '同日2件目の感想',
+            nextTimeMemo: '同日2件目の次回メモ',
+            now: DateTime.utc(2026, 11, 22, 13, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-t-3',
+            gameId: gameA.id,
+            playedOn: targetDay,
+            comment: '同日3件目の写真付き記録',
+            mediaAssets: [mediaToday!],
+            now: DateTime.utc(2026, 11, 22, 18, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-b-same',
+            gameId: gameB.id,
+            playedOn: targetDay,
+            comment: '別ゲームBの同日記録（非混入）',
+            now: DateTime.utc(2026, 11, 22, 20, 0),
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameA,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
+
+        // 1. 初期表示（新しい順）: 4件・2日・最終記録日 = 2026/11/22・日付グループ降順
+        expect(find.text('4件'), findsOneWidget);
+        expect(find.text('2日'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('album_last_played_on')))
+              .data,
+          '2026/11/22',
+        );
+        expect(
+          find.byKey(const Key('album_timeline_order_bar')),
+          findsOneWidget,
+        );
+        expect(
+          albumController
+              .dateGroupsForGame(gameA.id)
+              .map((g) => g.dateKey)
+              .toList(),
+          [targetKey, olderKey],
+        );
+
+        // 並び順切替ボタンのタップ領域（48dp以上）と Semantics（button + selected 統合）を検証（CR-TMGR-105-01）
+        final newestBtn = find.byKey(const Key('album_order_newest_button'));
+        final oldestBtn = find.byKey(const Key('album_order_oldest_button'));
+        expect(tester.getSize(newestBtn).width, greaterThanOrEqualTo(48));
+        expect(tester.getSize(newestBtn).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(oldestBtn).width, greaterThanOrEqualTo(48));
+        expect(tester.getSize(oldestBtn).height, greaterThanOrEqualTo(48));
+        expect(
+          tester.getSemantics(newestBtn),
+          matchesSemantics(
+            label: '新しい順',
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+        expect(
+          tester.getSemantics(oldestBtn),
+          matchesSemantics(
+            label: '古い順',
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: false,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+
+        // 2026/11/22 見出しが先頭、同日3件すべて欠落なく降順表示（1/4〜3/4）、別ゲームBは非混入
+        expect(
+          find.byKey(const Key('album_date_section_$targetKey')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_date_section_count_$targetKey')),
+              )
+              .data,
+          'この日 3件',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-3')),
+              )
+              .data,
+          '同日 1 / 3',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-t-3')),
+              )
+              .data,
+          '1 / 4',
+        );
+
+        final scrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-t-2')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-2')),
+              )
+              .data,
+          '同日 2 / 3',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-t-2')),
+              )
+              .data,
+          '2 / 4',
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-t-1')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-1')),
+              )
+              .data,
+          '同日 3 / 3',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-t-1')),
+              )
+              .data,
+          '3 / 4',
+        );
+        expect(
+          find.byKey(const Key('album_entry_date_only_e-t-1')),
+          findsOneWidget,
+        );
+
+        // 2026/11/20 見出し（単一記録日のため同日バッジなし、全体 4 / 4）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-older')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_date_section_$olderKey')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_date_section_count_$olderKey')),
+              )
+              .data,
+          'この日 1件',
+        );
+        expect(
+          find.byKey(const Key('album_entry_same_day_order_e-older')),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-older')),
+              )
+              .data,
+          '4 / 4',
+        );
+        expect(find.text('別ゲームBの同日記録（非混入）'), findsNothing);
+
+        // 最上部へ戻して「古い順」へ切替
+        await tester.scrollUntilVisible(
+          find.text('✦ MY ADVENTURE MEMORIES'),
+          -400,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        await tester.ensureVisible(oldestBtn);
+        await pumpWithRealIo(tester);
+        await tester.tap(oldestBtn);
+        await pumpWithRealIo(tester);
+
+        // 2. 古い順: Semantics 反転・2026/11/20 見出し先頭（1 / 4）・最終記録日 2026/11/22 不変
+        expect(
+          tester.getSemantics(newestBtn),
+          matchesSemantics(
+            label: '新しい順',
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: false,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+        expect(
+          tester.getSemantics(oldestBtn),
+          matchesSemantics(
+            label: '古い順',
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            isFocusable: true,
+            hasFocusAction: true,
+            hasTapAction: true,
+          ),
+        );
+        expect(
+          albumController
+              .dateGroupsForGame(gameA.id)
+              .map((g) => g.dateKey)
+              .toList(),
+          [olderKey, targetKey],
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_last_played_on')),
+          -200,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('album_last_played_on')))
+              .data,
+          '2026/11/22',
+        );
+        // 2026/11/20 見出しを画面上部へ合わせ、直後に続く 2026/11/22 見出しとの Y座標相対配置（older < target）を同一画面内で直接検証（CR-TMGR-105-02）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_date_section_$olderKey')),
+          150,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_date_section_$olderKey')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_date_section_$targetKey')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-older')),
+              )
+              .data,
+          '1 / 4',
+        );
+        expect(
+          tester
+              .getTopLeft(find.byKey(const Key('album_date_section_$olderKey')))
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('album_date_section_$targetKey')),
+                )
+                .dy,
+          ),
+        );
+        // 古い順では 2026/11/22 の先頭カードは最古作成の e-t-1（同日 1 / 3、全体 2 / 4）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-t-1')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-1')),
+              )
+              .data,
+          '同日 1 / 3',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-t-1')),
+              )
+              .data,
+          '2 / 4',
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-t-3')),
+          250,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-3')),
+              )
+              .data,
+          '同日 3 / 3',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_page_number_e-t-3')),
+              )
+              .data,
+          '4 / 4',
+        );
+
+        // 3. 「新しい順」へ戻し、SC-07 から固定日付 2026/11/22 の4件目を追加 → 即時 5件・2日・この日 4件・同日 1/4〜4/4
+        await tester.scrollUntilVisible(
+          find.text('✦ MY ADVENTURE MEMORIES'),
+          -400,
+          scrollable: scrollable,
+        );
+        await pumpWithRealIo(tester);
+        await tester.ensureVisible(newestBtn);
+        await pumpWithRealIo(tester);
+        await tester.tap(newestBtn);
+        await pumpWithRealIo(tester);
+        expect(
+          albumController.timelineOrderForGame(gameA.id),
+          AlbumTimelineOrder.newestFirst,
+        );
+        expect(store.entries.length, 5); // gameA 4件 + gameB 1件 不変
+
+        final addBtn = find.byKey(const Key('album_add_record_button'));
+        await tester.scrollUntilVisible(addBtn, -200, scrollable: scrollable);
+        await pumpWithRealIo(tester);
+        await tester.tap(addBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('SC-06'), findsOneWidget);
+        // 実行時刻・日付跨ぎに依存しないよう DatePicker テキスト入力で 2026/11/22 を明示指定（CR-TMGR-105-02）
+        await tester.tap(find.byKey(const Key('adventure_date_field')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.edit_outlined));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField).last, '11/22/2026');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('決定'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('adventure_comment_field')),
+          '同日4件目の追加記録',
+        );
+        final saveBtn = find.byKey(const Key('adventure_save_button'));
+        await tester.ensureVisible(saveBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(saveBtn);
+        await pumpWithRealIo(tester);
+
+        expect(find.text('SC-07'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('✦ MY ADVENTURE MEMORIES'),
+          -400,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(find.text('5件'), findsOneWidget);
+        expect(find.text('2日'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_date_section_$targetKey')),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_date_section_count_$targetKey')),
+              )
+              .data,
+          'この日 4件',
+        );
+        await tester.scrollUntilVisible(
+          find.text('同日4件目の追加記録'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(find.text('同日4件目の追加記録'), findsOneWidget);
+        expect(find.text('同日 1 / 4'), findsOneWidget);
+        // 既存3件も欠落せず同日 2 / 4 〜 4 / 4 で残っていること
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-t-1')),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-t-1')),
+              )
+              .data,
+          '同日 4 / 4',
+        );
+      } finally {
+        semanticsHandle.dispose();
+      }
+    });
+
+    testWidgets(
+      'WT-A09: FR-A02 空状態・エラー・未存在ゲーム時の並び順切替/日付見出し非表示と欠損画像同日共存・キャッシュ保持エラー時の切替復旧',
+      (tester) async {
+        final gameEmpty = Game.create(id: 'game-empty', title: '記録0件ゲーム');
+        await store.saveGame(gameEmpty);
+
+        // 1. 記録0件空状態では日付見出し・並び順切替バーが非表示
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameEmpty,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('album_empty_state')), findsOneWidget);
+        expect(find.byKey(const Key('album_timeline_order_bar')), findsNothing);
+        expect(find.text('0日'), findsOneWidget);
+
+        // 2. 初回エラー（キャッシュ空）では並び順切替バー・日付見出し非表示
+        final gameErr = Game.create(id: 'game-err', title: '同日欠損検証ゲーム');
+        await store.saveGame(gameErr);
+        final srcFile = File(p.join(tempDir.path, 'ok_same_day.png'));
+        srcFile.writeAsBytesSync(_pngBytes1);
+        final validMedia = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'ok-same-img',
+            entryId: 'e-same-ok',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
+          ),
+        );
+        final missingMedia = MediaAsset.create(
+          id: 'missing-same-img',
+          entryId: 'e-same-miss',
+          originalPath: 'media/original/missing_same_day.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 50,
+          sortOrder: 0,
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-same-ok',
+            gameId: gameErr.id,
+            playedOn: DateTime(2026, 11, 22),
+            comment: '同日の正常画像記録',
+            mediaAssets: [validMedia!],
+            now: DateTime(2026, 11, 22, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-same-miss',
+            gameId: gameErr.id,
+            playedOn: DateTime(2026, 11, 22),
+            comment: '同日の欠損画像記録',
+            mediaAssets: [missingMedia],
+            now: DateTime(2026, 11, 22, 18, 0),
+          ),
+        );
+
+        store.failOnGetAlbum = true;
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey('err_album_app'),
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameErr,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('album_error_state')), findsOneWidget);
+        expect(find.byKey(const Key('album_timeline_order_bar')), findsNothing);
+        expect(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          findsNothing,
+        );
+
+        // 3. 再試行復旧後: 欠損画像記録と正常画像記録が同一日付見出し配下に両方共存
+        store.failOnGetAlbum = false;
+        await tester.tap(find.byKey(const Key('album_retry_button')));
+        await pumpWithRealIo(tester);
+
+        expect(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          findsOneWidget,
+        );
+        expect(find.text('この日 2件'), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_entry_media_missing_missing-same-img')),
+          findsOneWidget,
+        );
+        expect(find.text('同日の欠損画像記録'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-same-ok')),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_media_image_ok-same-img')),
+          findsOneWidget,
+        );
+        expect(find.text('同日の正常画像記録'), findsOneWidget);
+
+        // 4. 表示中の再読込失敗: エラーバナーが出ても日付見出し・並び順切替が安全に動作し復旧できる
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_timeline_order_bar')),
+          -300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        store.failOnGetAlbum = true;
+        await albumController.loadAlbumForGame(gameErr.id);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('album_error_banner')), findsOneWidget);
+        expect(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('album_order_oldest_button')));
+        await pumpWithRealIo(tester);
+        expect(
+          albumController.timelineOrderForGame(gameErr.id),
+          AlbumTimelineOrder.oldestFirst,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-same-ok')),
+              )
+              .data,
+          '同日 1 / 2',
+        );
+
+        // エラーバナーから再試行タップでバナー解消・選択済み oldestFirst と日付グループ維持を検証（CR-TMGR-105-03）
+        store.failOnGetAlbum = false;
+        await tester.scrollUntilVisible(
+          find.text('✦ MY ADVENTURE MEMORIES'),
+          -400,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        final bannerRetryBtn = find.byKey(const Key('album_retry_button'));
+        await tester.ensureVisible(bannerRetryBtn);
+        await pumpWithRealIo(tester);
+        await tester.tap(bannerRetryBtn);
+        await pumpWithRealIo(tester);
+        expect(find.byKey(const Key('album_error_banner')), findsNothing);
+        expect(
+          albumController.timelineOrderForGame(gameErr.id),
+          AlbumTimelineOrder.oldestFirst,
+        );
+        expect(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          findsOneWidget,
+        );
+
+        // 5. 対象ゲーム削除済み／未存在では並び順切替バー・日付見出し非表示
+        await store.deleteGame(gameErr.id);
+        await albumController.loadAlbumForGame(gameErr.id);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('album_game_not_found_state')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('album_timeline_order_bar')), findsNothing);
+        expect(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'WT-A10: FR-A02 実幅360dp＋文字拡大1.6xでの日付見出し・同日複数カード・並び順切替バー耐性と同日30件遅延描画',
+      (tester) async {
+        final srcFile = File(p.join(tempDir.path, 'scale_src.png'));
+        srcFile.writeAsBytesSync(_pngBytes1);
+        final sharedAsset = await tester.runAsync(
+          () => mediaStorage.importImage(
+            mediaId: 'scale-shared-img',
+            entryId: 'e-s-0',
+            sourcePath: srcFile.path,
+            sortOrder: 0,
+          ),
+        );
+
+        // 1. 実幅 360dp ＋ TextScaler.linear(1.6) で同日3件（複数写真・長文タイトル）を表示してもオーバーフローゼロ
+        final gameNarrow = Game.create(
+          id: 'game-narrow',
+          title: 'とても長いタイトルの古書冒険クロニクル完全版',
+          platform: 'Nintendo Switch',
+        );
+        await store.saveGame(gameNarrow);
+        for (var i = 0; i < 3; i++) {
+          final id = 'e-n-$i';
+          await store.saveEntry(
+            AdventureEntry.create(
+              id: id,
+              gameId: gameNarrow.id,
+              playedOn: DateTime(2026, 11, 22),
+              comment: '狭幅＋拡大表示テスト #$i',
+              mediaAssets: [
+                MediaAsset.create(
+                  id: 'm-n-$i-0',
+                  entryId: id,
+                  originalPath: sharedAsset!.originalPath,
+                  mimeType: 'image/png',
+                  fileSizeBytes: sharedAsset.fileSizeBytes,
+                  sortOrder: 0,
+                ),
+                MediaAsset.create(
+                  id: 'm-n-$i-1',
+                  entryId: id,
+                  originalPath: sharedAsset.originalPath,
+                  mimeType: 'image/png',
+                  fileSizeBytes: sharedAsset.fileSizeBytes,
+                  sortOrder: 1,
+                ),
+              ],
+              now: DateTime(2026, 11, 22, 10 + i, 0),
+            ),
+          );
+        }
+
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AntiqueBookTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.6)),
+              child: child!,
+            ),
+            home: AdventureAlbumScreen(
+              game: gameNarrow,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getSize(find.byType(AdventureAlbumScreen)).width,
+          lessThanOrEqualTo(360),
+        );
+        expect(
+          tester
+              .getSize(find.byKey(const Key('album_timeline_order_bar')))
+              .width,
+          lessThanOrEqualTo(360),
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_date_section_2026-11-22')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester
+              .getSize(find.byKey(const Key('album_date_section_2026-11-22')))
+              .width,
+          lessThanOrEqualTo(360),
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-n-2')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+        expect(
+          tester.getSize(find.byKey(const Key('album_entry_card_e-n-2'))).width,
+          lessThanOrEqualTo(360),
+        );
+        expect(find.text('同日 1 / 3'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 2. 同一日付に写真付き記録30件が集中しても SliverList.builder で遅延描画されること
+        tester.view.reset();
+        final gameSameDayMany = Game.create(
+          id: 'game-same-many',
+          title: '同日大量記録ゲーム',
+        );
+        await store.saveGame(gameSameDayMany);
+        for (var i = 0; i < 30; i++) {
+          final id = 'e-sd-${i.toString().padLeft(2, '0')}';
+          await store.saveEntry(
+            AdventureEntry.create(
+              id: id,
+              gameId: gameSameDayMany.id,
+              playedOn: DateTime(2026, 11, 22),
+              comment: '同日大量ページ #$i',
+              mediaAssets: [
+                MediaAsset.create(
+                  id: 'm-sd-$i',
+                  entryId: id,
+                  originalPath: sharedAsset!.originalPath,
+                  mimeType: 'image/png',
+                  fileSizeBytes: sharedAsset.fileSizeBytes,
+                  sortOrder: 0,
+                ),
+              ],
+              now: DateTime(2026, 11, 22, 0, 0).add(Duration(minutes: i)),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            key: const ValueKey('same_day_many_app'),
+            theme: AntiqueBookTheme.lightTheme,
+            home: AdventureAlbumScreen(
+              game: gameSameDayMany,
+              controller: albumController,
+              adventureRecordController: recordController,
+            ),
+          ),
+        );
+        await pumpWithRealIo(tester);
+
+        expect(find.text('30件'), findsOneWidget);
+        expect(find.text('1日'), findsOneWidget);
+        expect(find.text('この日 30件'), findsOneWidget);
+        final mountedThumbs = find
+            .byType(AlbumMediaThumbnail)
+            .evaluate()
+            .length;
+        expect(mountedThumbs, greaterThan(0));
+        expect(mountedThumbs, lessThan(15));
+        expect(find.byKey(const Key('album_entry_card_e-sd-00')), findsNothing);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-sd-00')),
+          600,
+          maxScrolls: 60,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pumpWithRealIo(tester);
+
+        expect(
+          find.byKey(const Key('album_entry_card_e-sd-00')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_same_day_order_e-sd-00')),
+              )
+              .data,
+          '同日 30 / 30',
+        );
         expect(tester.takeException(), isNull);
       },
     );
