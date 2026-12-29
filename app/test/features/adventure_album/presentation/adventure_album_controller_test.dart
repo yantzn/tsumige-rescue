@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:app/features/adventure_album/domain/adventure_album_repository.dart';
+import 'package:app/features/adventure_album/domain/album_date_group.dart';
 import 'package:app/features/adventure_album/domain/game_album_summary.dart';
 import 'package:app/features/adventure_album/presentation/adventure_album_controller.dart';
 import 'package:app/features/adventure_record/data/local_media_storage_service.dart';
@@ -446,5 +447,181 @@ void main() {
         isNull,
       );
     });
+
+    test(
+      'UT-A08: FR-A02 日付別グループ派生キャッシュ・時系列順切替・最新記録日不変性・エラー時保持・clearCacheForGame',
+      () async {
+        final repo = _ControllableAlbumRepository();
+        final controller = AdventureAlbumController(repository: repo);
+
+        final eOld = AdventureEntry.create(
+          id: 'e-old',
+          gameId: 'g1',
+          playedOn: DateTime(2026, 11, 20),
+          comment: '古い日の記録',
+          now: DateTime.utc(2026, 11, 20, 9, 0),
+        );
+        final eSame1 = AdventureEntry.create(
+          id: 'e-same-1',
+          gameId: 'g1',
+          playedOn: DateTime(2026, 11, 22),
+          comment: '同日1件目',
+          now: DateTime.utc(2026, 11, 22, 9, 0),
+        );
+        final eSame2 = AdventureEntry.create(
+          id: 'e-same-2',
+          gameId: 'g1',
+          playedOn: DateTime(2026, 11, 22),
+          comment: '同日2件目',
+          now: DateTime.utc(2026, 11, 22, 18, 0),
+        );
+        final eGame2 = AdventureEntry.create(
+          id: 'e-g2-1',
+          gameId: 'g2',
+          playedOn: DateTime(2026, 11, 22),
+          comment: 'ゲーム2の同日記録',
+          now: DateTime.utc(2026, 11, 22, 12, 0),
+        );
+
+        var entryFetchCount = 0;
+        repo.onGetGameById = (id) async =>
+            id == 'g1' ? game1 : (id == 'g2' ? game2 : null);
+        repo.onGetEntries = (id) async {
+          entryFetchCount++;
+          if (id == 'g1') {
+            return [eSame2, eSame1, eOld];
+          }
+          if (id == 'g2') {
+            return [eGame2];
+          }
+          return const [];
+        };
+
+        // 1. 初期読み込み: 既定 newestFirst、日付降順・無欠落・最新日
+        await controller.loadAlbumForGame('g1');
+        await controller.loadAlbumForGame('g2');
+        expect(entryFetchCount, 2);
+
+        expect(
+          controller.timelineOrderForGame('g1'),
+          AlbumTimelineOrder.newestFirst,
+        );
+        expect(
+          controller.dateGroupsForGame('g1').map((g) => g.dateKey).toList(),
+          ['2026-11-22', '2026-11-20'],
+        );
+        expect(
+          controller
+              .dateGroupsForGame('g1')
+              .first
+              .entries
+              .map((e) => e.id)
+              .toList(),
+          ['e-same-2', 'e-same-1'],
+        );
+        expect(controller.latestPlayedOnForGame('g1'), DateTime(2026, 11, 22));
+
+        // 2. setTimelineOrder: DB再読込せず昇順切替・最新記録日不変・他ゲーム非影響
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+
+        controller.setTimelineOrder(' g1 ', AlbumTimelineOrder.oldestFirst);
+        expect(entryFetchCount, 2); // DB 再クエリなし
+        expect(notifications, 1);
+        expect(
+          controller.timelineOrderForGame('g1'),
+          AlbumTimelineOrder.oldestFirst,
+        );
+        expect(
+          controller.dateGroupsForGame('g1').map((g) => g.dateKey).toList(),
+          ['2026-11-20', '2026-11-22'],
+        );
+        expect(
+          controller
+              .dateGroupsForGame('g1')
+              .last
+              .entries
+              .map((e) => e.id)
+              .toList(),
+          ['e-same-1', 'e-same-2'],
+        );
+        // 並び順を変えても最終記録日は最新日のまま
+        expect(controller.latestPlayedOnForGame('g1'), DateTime(2026, 11, 22));
+        // 別ゲーム g2 には影響しない
+        expect(
+          controller.timelineOrderForGame('g2'),
+          AlbumTimelineOrder.newestFirst,
+        );
+
+        // 3. 同一順序の再指定・空白のみ gameId では通知しない
+        controller.setTimelineOrder('g1', AlbumTimelineOrder.oldestFirst);
+        controller.setTimelineOrder('   ', AlbumTimelineOrder.oldestFirst);
+        expect(notifications, 1);
+        expect(
+          controller.timelineOrderForGame('   '),
+          AlbumTimelineOrder.newestFirst,
+        );
+        expect(controller.dateGroupsForGame('   '), isEmpty);
+        expect(controller.latestPlayedOnForGame('   '), isNull);
+
+        // 4. oldestFirst 選択中に再読込失敗しても既存グループ・並び順・最新日を保持
+        repo.onGetEntries = (id) async => throw Exception('DB一時エラー');
+        await controller.loadAlbumForGame('g1');
+        expect(controller.albumErrorForGame('g1'), '冒険アルバムの取得に失敗しました');
+        expect(
+          controller.timelineOrderForGame('g1'),
+          AlbumTimelineOrder.oldestFirst,
+        );
+        expect(
+          controller.dateGroupsForGame('g1').map((g) => g.dateKey).toList(),
+          ['2026-11-20', '2026-11-22'],
+        );
+        expect(controller.latestPlayedOnForGame('g1'), DateTime(2026, 11, 22));
+
+        // 5. 障害復旧後の再読込では選択中の oldestFirst を維持して最新データで再グループ化
+        final eNewer = AdventureEntry.create(
+          id: 'e-newer',
+          gameId: 'g1',
+          playedOn: DateTime(2026, 11, 25),
+          comment: '日付変更後の最新記録',
+          now: DateTime.utc(2026, 11, 25, 10, 0),
+        );
+        repo.onGetEntries = (id) async => [eNewer, eSame2, eSame1];
+        await controller.loadAlbumForGame('g1');
+        expect(controller.albumErrorForGame('g1'), isNull);
+        expect(
+          controller.timelineOrderForGame('g1'),
+          AlbumTimelineOrder.oldestFirst,
+        );
+        expect(
+          controller.dateGroupsForGame('g1').map((g) => g.dateKey).toList(),
+          ['2026-11-22', '2026-11-25'],
+        );
+        expect(controller.latestPlayedOnForGame('g1'), DateTime(2026, 11, 25));
+
+        // 6. clearCacheForGame は対象ゲームの派生状態のみ初期化し他ゲームへ影響しない
+        controller.clearCacheForGame('g1');
+        expect(controller.dateGroupsForGame('g1'), isEmpty);
+        expect(controller.latestPlayedOnForGame('g1'), isNull);
+        expect(
+          controller.timelineOrderForGame('g1'),
+          AlbumTimelineOrder.newestFirst,
+        );
+        expect(controller.dateGroupsForGame('g2').length, 1);
+        expect(controller.latestPlayedOnForGame('g2'), DateTime(2026, 11, 22));
+
+        // 7. 対象ゲーム未存在確定時も g2 の派生状態を安全に除去
+        controller.setTimelineOrder('g2', AlbumTimelineOrder.oldestFirst);
+        repo.onGetGameById = (id) async => null;
+        await controller.loadAlbumForGame('g2');
+        expect(controller.isGameNotFound('g2'), isTrue);
+        expect(controller.dateGroupsForGame('g2'), isEmpty);
+        expect(controller.latestPlayedOnForGame('g2'), isNull);
+        expect(
+          controller.timelineOrderForGame('g2'),
+          AlbumTimelineOrder.newestFirst,
+        );
+      },
+    );
   });
 }
