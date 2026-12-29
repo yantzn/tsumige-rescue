@@ -1126,6 +1126,28 @@ void main() {
           () => s2.entryRepo.getEntriesByGameId(gameB.id),
         );
         expect(persistedB!.single.comment, '別ゲームBの11月22日記録（混入禁止）');
+        // 再起動後も管理コピー画像の実体と SC-07 上の再表示、および端末元画像がすべて保持されていること（CR-TMGR-105-03）
+        final persistedA = await tester.runAsync(
+          () => s2.entryRepo.getEntriesByGameId(gameA.id),
+        );
+        final photoEntryA = persistedA!.firstWhere((e) => e.id == 'e-a-22-2');
+        final managedPathAfterRestart = await tester.runAsync(
+          () => s2.storage.resolveManagedFilePath(
+            photoEntryA.mediaAssets.single.originalPath,
+          ),
+        );
+        expect(managedPathAfterRestart, isNotNull);
+        expect(File(managedPathAfterRestart!).existsSync(), isTrue);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a-22-2')),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_media_image_m-a-22')),
+          findsOneWidget,
+        );
         expect(originalPhoto.existsSync(), isTrue);
         expect(originalPhoto.readAsBytesSync(), equals(_pngBytesA));
       },

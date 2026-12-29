@@ -1014,30 +1014,28 @@ class _TimelineOrderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        key: buttonKey,
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          backgroundColor: selected
+    return OutlinedButton(
+      key: buttonKey,
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        backgroundColor: selected
+            ? AntiqueBookColors.leatherPrimary
+            : AntiqueBookColors.paperSurface,
+        foregroundColor: selected
+            ? AntiqueBookColors.onLeather
+            : AntiqueBookColors.inkPrimary,
+        side: BorderSide(
+          color: selected
               ? AntiqueBookColors.leatherPrimary
-              : AntiqueBookColors.paperSurface,
-          foregroundColor: selected
-              ? AntiqueBookColors.onLeather
-              : AntiqueBookColors.inkPrimary,
-          side: BorderSide(
-            color: selected
-                ? AntiqueBookColors.leatherPrimary
-                : AntiqueBookColors.borderDefault,
-            width: 1.2,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+              : AntiqueBookColors.borderDefault,
+          width: 1.2,
         ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      child: Semantics(
+        selected: selected,
         child: Text(
           label,
           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
