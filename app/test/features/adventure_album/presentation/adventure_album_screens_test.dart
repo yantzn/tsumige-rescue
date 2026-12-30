@@ -2699,11 +2699,31 @@ void main() {
             of: find.byKey(const Key('album_entry_media_gallery_e-multi-mix')),
             matching: find.byType(Scrollable),
           );
-          await tester.drag(horizontalScrollable, const Offset(-320, 0));
+          await tester.drag(horizontalScrollable, const Offset(-180, 0));
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_image_m-mix-1-ok')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.drag(horizontalScrollable, const Offset(-220, 0));
           await pumpWithRealIo(tester);
           expect(
             find.byKey(const Key('album_entry_media_missing_m-mix-2-corrupt')),
             findsOneWidget,
+          );
+          final corruptContentRect = tester.getRect(
+            find.byKey(
+              const Key('album_entry_media_missing_content_m-mix-2-corrupt'),
+            ),
+          );
+          final corruptBadgeRect = tester.getRect(
+            find.byKey(const Key('album_entry_media_index_m-mix-2-corrupt')),
+          );
+          expect(
+            corruptContentRect.bottom,
+            lessThanOrEqualTo(corruptBadgeRect.top),
           );
           expect(
             find.byKey(const Key('album_entry_comment_e-multi-mix')),
