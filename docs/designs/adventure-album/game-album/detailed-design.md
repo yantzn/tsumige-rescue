@@ -1,9 +1,10 @@
-# 詳細設計書: ゲーム別冒険アルバム閲覧・日付別時系列表示機能
+# 詳細設計書: ゲーム別冒険アルバム閲覧・日付別時系列表示・写真と感想の一体表示機能
 
-対象チケット: TMGR-52 / TMGR-103（統合元 TMGR-106）、TMGR-54 / TMGR-105（統合元 TMGR-108） / 機能要件: FR-A01・FR-A02
+対象チケット: TMGR-52 / TMGR-103（統合元 TMGR-106）、TMGR-54 / TMGR-105（統合元 TMGR-108）、TMGR-53 / TMGR-104（統合元 TMGR-109） / 機能要件: FR-A01・FR-A02・FR-A03
 
 <!-- trace: FR-A01: detailed-design -->
 <!-- trace: FR-A02: detailed-design -->
+<!-- trace: FR-A03: detailed-design -->
 
 ## 1. 責務と依存関係
 
@@ -39,6 +40,30 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
       4. `List<AlbumDateGroup>.unmodifiable(...)` として返す。
       - **無欠落不変条件（`AC-TMGR-54-1`）**: 返却グループ全件の `entryCount` 総和は常に `entries.length` に等しく、すべての入力要素が 1 回ずつ含まれる。
   - 依存: Dart 標準ライブラリおよび `adventure_record/domain/adventure_entry.dart` のみ（Flutter・`sqflite`・`dart:io` 非依存）。
+- **`app/lib/features/adventure_album/domain/album_entry_presentation.dart`**（Domain 層・**FR-A03 新規**）
+  - 責務: 1 件の `AdventureEntry` から SC-07 の写真・日付・感想・次回メモ一体表示に必要な表示モードと正規化済み表示データを決定的に導出する純粋 Dart モデル `AlbumEntryPresentation` および `AlbumEntryLayoutMode` を定義する。
+  - `enum AlbumEntryLayoutMode`:
+    - `photoAndComment`（写真あり・感想あり：主軸の一体表示。次回メモの有無は独立）
+    - `photoOnly`（写真あり・感想なし：文章なしレイアウト。次回メモの有無は独立）
+    - `commentOnly`（写真なし・感想あり：写真なしレイアウト。次回メモの有無は独立）
+    - `nextMemoOnly`（写真なし・感想なし・次回メモあり）
+    - `dateOnly`（写真なし・感想なし・次回メモなし：日付のみレイアウト）
+  - `class AlbumEntryPresentation`（`factory AlbumEntryPresentation.fromEntry(AdventureEntry entry)`）:
+    - フィールド・プロパティ:
+      - `entry: AdventureEntry`
+      - `layoutMode: AlbumEntryLayoutMode`（`(hasMedia, hasComment, hasNextTimeMemo)` の全 8 組み合わせを上記 5 モードへ決定的に写像）
+      - `orderedMediaAssets: List<MediaAsset>`（入力リストを変更せず `sortOrder ASC, id ASC` で防御ソート＋`List.unmodifiable` で不変保持）
+      - `photoCount: int`（`orderedMediaAssets.length`）
+      - `hasMedia: bool`（`orderedMediaAssets.isNotEmpty`）
+      - `hasMultiplePhotos: bool`（`orderedMediaAssets.length > 1`）
+      - `displayComment: String?`（`entry.hasComment` 時のみ `entry.comment` を改行保持のまま返却。未入力・空白のみは `null` とし本文を捏造・補完しない）
+      - `displayNextTimeMemo: String?`（`entry.hasNextTimeMemo` 時のみ `entry.nextTimeMemo` を返却。未入力・空白のみは `null`）
+      - `hasComment: bool`（`displayComment != null`）
+      - `hasNextTimeMemo: bool`（`displayNextTimeMemo != null`）
+      - `isDateOnly: bool`（`layoutMode == AlbumEntryLayoutMode.dateOnly`）
+      - `formattedDate: String`（`entry.formattedPlayedOn`）
+    - 値等価性（`operator ==` / `hashCode`）を実装する（アクセシビリティ読み上げは View 側の `Semantics(container: true, explicitChildNodes: true)` と子要素の自然な順次読み上げ・写真 `semanticLabel` に委ね、重複読み上げや未使用プロパティとなる要約文字列は保持しない）。
+  - 依存: Dart 標準ライブラリ、`adventure_record/domain/adventure_entry.dart`、`adventure_record/domain/media_asset.dart` のみ（Flutter・`sqflite`・`dart:io` 非依存）。
 - **`app/lib/features/adventure_album/domain/adventure_album_repository.dart`**（Domain 層）
   - 責務: ゲーム別アルバム閲覧用の読み取り専用リポジトリ抽象インターフェース `AdventureAlbumRepository`。
     - `Future<List<GameAlbumSummary>> getGameAlbumSummaries()`
@@ -67,10 +92,10 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
 - **`app/lib/features/adventure_album/presentation/album_media_thumbnail.dart`**（Presentation 層・共通表示部品）
   - 責務: `MediaAsset` の管理コピー画像を `AdventureAlbumController.resolveMediaFilePath` 経由で非同期解決し、`Image.file`（`cacheWidth` 制限付き）で表示する `StatefulWidget`。
   - ライフサイクル契約: `initState` で解決 `Future<String?>` を初期化し、`didUpdateWidget` で `oldWidget.asset.originalPath != widget.asset.originalPath || oldWidget.controller != widget.controller` の場合は必ず解決 `Future` を再生成して新しい代表写真・添付画像へ追従する。
-  - カスタマイズ・防御契約: `width`・`height`・`cacheWidth`・`borderRadius`・`imageKey` に加え、`WidgetBuilder missingBuilder` を受け取り、SC-07 用（「画像を読み込めませんでした」代替枠、`Key('album_entry_media_missing_${asset.id}')`）と SC-18 表紙用（古書表紙アイコン枠、`Key('album_summary_cover_placeholder_${gameId}')`）の欠損表示を切り替えられるようにする。`FutureBuilder` で `snapshot.hasError || snapshot.data == null` の場合、および `Image.file` の `errorBuilder` 発火時はいずれも例外を伝播させず `missingBuilder(context)` へフォールバックする。
+  - カスタマイズ・防御契約: `width`・`height`・`cacheWidth`・`borderRadius`・`imageKey`・`semanticLabel`（**FR-A03 任意追加**、`Image.file` の `semanticLabel` へ透過）に加え、`WidgetBuilder missingBuilder` を受け取り、SC-07 用（「画像を読み込めませんでした」代替枠、`Key('album_entry_media_missing_${asset.id}')`）と SC-18 表紙用（古書表紙アイコン枠、`Key('album_summary_cover_placeholder_${gameId}')`）の欠損表示を切り替えられるようにする。`FutureBuilder` で `snapshot.hasError || snapshot.data == null` の場合、および `Image.file` の `errorBuilder` 発火時はいずれも例外を伝播させず `missingBuilder(context)` へフォールバックする。
 - **`app/lib/features/adventure_album/presentation/adventure_album_screen.dart`**（Presentation 層・SC-07）
   - 引数契約: `required Game game`, `required AdventureAlbumController controller`, `AdventureRecordController? adventureRecordController`, `bool openedFromAlbumList = false`。
-  - 責務: 対象ゲーム（`game.id`）の冒険アルバム画面。対象未存在・初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・記録0件空状態・記録あり日付別時系列一覧（`CustomScrollView` + 平坦化 `SliverList.builder` による遅延描画、冒険日数表示、時系列順切替バー「新しい順／古い順」、日付見出しセクション、縦タイムラインレール、同日複数記録の件数・同日内順序表示、日付・写真枚数・同日順序行の `Wrap` 折り返しによる文字拡大耐性）・SC-06 への直接記録導線・起点に応じた戻る導線（`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')` 表示）を提供。
+  - 責務: 対象ゲーム（`game.id`）の冒険アルバム画面。対象未存在・初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・記録0件空状態・記録あり日付別時系列一覧（`CustomScrollView` + 平坦化 `SliverList.builder` による遅延描画、冒険日数表示、時系列順切替バー「新しい順／古い順」、日付見出しセクション、縦タイムラインレール、同日複数記録の件数・同日内順序表示、**`AppBar.title` の `FittedBox(fit: BoxFit.scaleDown)` 縮小保護および対象ゲーム情報バー上段の `Wrap` 折り返し対応、`AlbumEntryPresentation` に基づく写真・日付・感想・次回メモの一体カード表示、単一写真の控えめな紙テープ装飾と欠損時フル幅維持、複数写真の順序バッジ `1 / N`・`semanticLabel`・欠損時 `FittedBox(fit: BoxFit.scaleDown)`＋下部余白によるオーバーフロー・重畳防止、未入力項目の空枠・捏造排除**、日付・写真枚数・同日順序行の `Wrap` 折り返しによる文字拡大耐性）・SC-06 への直接記録導線・起点に応じた戻る導線（`openedFromAlbumList == true` 時のみ `Key('album_back_to_list_button')` 表示）を提供。
 - **`app/lib/features/adventure_album/presentation/adventure_album_list_screen.dart`**（Presentation 層・SC-18）
   - 引数契約: `required AdventureAlbumController controller`, `GameController? gameController`, `AdventureRecordController? adventureRecordController`。
   - 責務: ゲーム別アルバム一覧画面。初回読み込み中／再試行中・エラー（キャッシュ空時／保持時）・登録ゲーム0件空状態（`gameController != null` 時に SC-04 へ `popOnCreate: true` で遷移）・ゲーム別アルバムカード一覧（タップで `adventureRecordController` と `openedFromAlbumList: true` を引き継いで SC-07 へ遷移し、復帰時に `loadAlbumSummaries()` で再同期）を提供。
@@ -81,6 +106,7 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
   - `main.dart`: `LocalAdventureAlbumRepository` と `AdventureAlbumController` を初期化し、`TsumigeRescueApp` へ注入。
 
 <!-- trace: AC-TMGR-54-1: detailed-design -->
+<!-- trace: AC-TMGR-53-1: detailed-design -->
 
 ## 2. 状態遷移・インターフェース仕様
 
@@ -112,10 +138,13 @@ Feature-first MVVM に従い、依存方向を `presentation → domain ← data
 <!-- trace: AC-TMGR-52-1: detailed-design -->
 <!-- trace: AC-TMGR-52-2: detailed-design -->
 <!-- trace: AC-TMGR-54-2: detailed-design -->
+<!-- trace: AC-TMGR-53-2: detailed-design -->
 
 ### 2.2 SC-07 画面状態分岐（優先順位）およびタイムライン平坦化仕様
 
-SC-07 で対象ゲームを表示する際は常に `final currentGame = controller.gameForAlbum(gameId) ?? widget.game`、`dateGroups = controller.dateGroupsForGame(gameId)`、`timelineOrder = controller.timelineOrderForGame(gameId)`、`latestPlayedOn = controller.latestPlayedOnForGame(gameId)` を参照し、対象ゲーム情報バーは状態分岐と連動して描画する。
+SC-07 で対象ゲームを表示する際は常に `final currentGame = controller.gameForAlbum(gameId) ?? widget.game`、`dateGroups = controller.dateGroupsForGame(gameId)`、`timelineOrder = controller.timelineOrderForGame(gameId)`、`latestPlayedOn = controller.latestPlayedOnForGame(gameId)` を参照し、対象ゲーム情報バーは状態分岐と連動して描画する。また画面全体の狭幅・文字拡大耐性（`320dp`/`360dp` × `TextScaler.linear(1.6)`〜`2.0` / Android `font_scale 1.5`）として、以下を共通適用する:
+- **`AppBar.title`**: 中央タイトル `Column`（「冒険アルバム」＋「`SC-07`」）を `FittedBox(fit: BoxFit.scaleDown)` で包み、`toolbarHeight: 64` 内で 2 行折り返しや垂直・水平オーバーフローが発生しないようにする。
+- **対象ゲーム情報バー上段（`_buildGameInfoBar`）**: タイトルチップ・プレイ状態バッジ・プラットフォーム群と、`openedFromAlbumList == true` 時の「一覧へ戻る」ボタン（`Key('album_back_to_list_button')`）を横幅いっぱいの `Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 6)` で配置し、`320dp`＋`2.0x` 時も相互に圧迫せず自然に折り返すようにする。
 
 1. **対象ゲーム削除済み／未存在**: `isGameNotFound == true` → `Key('album_game_not_found_state')`（「このゲームは見つかりませんでした」案内と `Key('album_not_found_back_button')`）のみを表示し、対象ゲーム情報バー・時系列並び順切替バー・日付見出し・記録一覧・記録追加ボタンは描画しない。
 2. **初回読み込み中／キャッシュ空再試行中**: `(!hasLoadedAlbum && errorMessage == null) || (isLoading && entries.isEmpty)` → `Key('album_loading_indicator')` のみを表示し、対象ゲーム情報バー（「0件」「0日」「未記録」）・並び順切替バー・空状態・記録追加ボタンは描画しない（初回フレームおよびキャッシュ空での再試行中に空状態へ誤遷移しないことを保証）。
@@ -129,7 +158,14 @@ SC-07 で対象ゲームを表示する際は常に `final currentGame = control
    - **遅延描画用タイムライン平坦化リスト（`List<_AlbumTimelineItem>`）**:
      - `dateGroups` を順に走査し、各 `group` について以下のアイテムを生成する:
        1. `_AlbumDateHeaderItem(group: group)` → `_DateSectionHeader(key: Key('album_date_section_${group.dateKey}'))` を描画。内部に日付見出し（`Key('album_date_section_title_${group.dateKey}')`: `YYYY/MM/DD`）と当日件数バッジ（`Key('album_date_section_count_${group.dateKey}')`: `この日 ${group.entryCount}件`）を `Wrap` で配置。
-       2. `group.entries` の各 `entry`（`indexInDate = 1..group.entryCount`, `globalPageIndex = 1..entries.length`）について `_AlbumEntryRowItem` → タイムライン縦レール付き `_AlbumPageCard` を描画。`group.hasMultipleEntries` の場合はカード内メタ情報 `Wrap` に同日内順序バッジ（`Key('album_entry_same_day_order_${entry.id}')`: `同日 $indexInDate / ${group.entryCount}`）を追加し、既存の全体ページ表記（`Key('album_entry_page_number_${entry.id}')`: `$globalPageIndex / ${entries.length}`）・写真（`AlbumMediaThumbnail`、欠損時代替）・感想（改行保持）・次回メモ（非公開ラベル、未入力時非表示）・日付のみ表記（`isDateOnly` 時 `Key('album_entry_date_only_${entry.id}')`）を維持する。
+       2. `group.entries` の各 `entry`（`indexInDate = 1..group.entryCount`, `globalPageIndex = 1..entries.length`）について `_AlbumEntryRowItem` → タイムライン縦レール付き `_AlbumPageCard` を描画する。`_AlbumPageCard` 内部では `final presentation = AlbumEntryPresentation.fromEntry(entry)` を構築し、カード全体を `Semantics(container: true, explicitChildNodes: true)` で 1 記録としてまとめたうえで以下を描画する:
+         - **写真エリア（`presentation.hasMedia` 時のみ）**:
+           - 単一写真（`photoCount == 1`）: 控えめな紙テープ装飾（`ExcludeSemantics`）付き白台紙枠（`Key('album_entry_media_gallery_${entry.id}')`）内に `AlbumMediaThumbnail(width: double.infinity, height: 196, cacheWidth: 800, semanticLabel: '写真 1枚')` を描画。欠損時は `_buildMissingPhotoBox(asset, width: double.infinity, height: 196)` で台紙幅を維持する。
+           - 複数写真（`hasMultiplePhotos`）: 横スクロール `ListView.separated`（`Key('album_entry_media_gallery_${entry.id}')`、高さ 152）内に `presentation.orderedMediaAssets` を順に描画。各タイルは `AlbumMediaThumbnail(width: 184, height: 138, cacheWidth: 600, semanticLabel: '写真 ${index + 1} / ${presentation.photoCount}')` と右下順序バッジ（`Key('album_entry_media_index_${asset.id}')`、`ExcludeSemantics`）を重ね、欠損時は `_buildMissingPhotoBox(asset, width: 184, height: 138, reserveBadgeBottomPadding: true)` 内部を `FittedBox(fit: BoxFit.scaleDown)`＋下部余白（`bottom: 28`）で保護し文字拡大時のオーバーフローおよび右下順序バッジとの重畳を防止する。
+         - **メタ情報行**: 冒険日（`presentation.formattedDate`）、複数写真枚数（`写真 ${presentation.photoCount}枚`）、同日複数記録時の同日内順序バッジ（`Key('album_entry_same_day_order_${entry.id}')`: `同日 $indexInDate / ${group.entryCount}`）、全体ページ表記（`Key('album_entry_page_number_${entry.id}')`: `$globalPageIndex / ${entries.length}`）を `Wrap` で配置する。
+         - **感想エリア（`presentation.hasComment` 時のみ）**: 古書調の細い区切り線（`Key('album_entry_comment_divider_${entry.id}')`）＋ `Text(presentation.displayComment!, key: Key('album_entry_comment_${entry.id}'), softWrap: true)` で改行・絵文字・長文をそのまま表示する。`!presentation.hasComment` 時は区切り線・感想枠・捏造文言を一切描画しない。
+         - **次回プレイメモエリア（`presentation.hasNextTimeMemo` 時のみ）**: `Key('album_entry_next_memo_section_${entry.id}')` に非公開ラベル＋`Text(presentation.displayNextTimeMemo!, key: Key('album_entry_next_memo_${entry.id}'), softWrap: true)` を表示する。
+         - **日付のみ表記（`presentation.isDateOnly` 時のみ）**: `Key('album_entry_date_only_${entry.id}')`（「日付のみの冒険記録」）を表示する。
      - `SliverList.builder(key: const Key('album_entries_list'), itemCount: timelineItems.length, itemBuilder: ...)` によりビューポート近傍の要素のみ遅延構築する。
 
 ### 2.3 SC-18 画面状態分岐（優先順位）
@@ -164,12 +200,14 @@ SC-07 で対象ゲームを表示する際は常に `final currentGame = control
 - **DB 読み込み失敗**: 例外を握りつぶして空状態に誤変換せず、必ずエラー状態またはエラーバナーを表示する。既存キャッシュ・日付別グループ・選択済み並び順がある場合は絶対にクリアしない。再試行成功時はエラーを解除し最新の日付別一覧へ復旧する。
 - **対象ゲーム削除済み／未存在**: `getGameById(gameId)` が `null` を返した場合は別ゲームの記録を取得・表示せず、専用案内画面のみを表示する。
 - **空 `gameId` の指定**: `LocalAdventureAlbumRepository` は `ArgumentError` を送出し、`AdventureAlbumController` は安全に未存在状態として扱いクラッシュさせない。
-- **画像ファイル欠損・破損・不正パス**: `resolveMediaFilePath` が `null` を返すか `Image.file` の `errorBuilder` が呼ばれた場合、例外を伝播させず代替プレースホルダー（SC-07 は「画像を読み込めませんでした」枠、SC-18 表紙は古書表紙アイコン枠）を表示し、同日付の他記録や同一記録のテキスト閲覧を妨げない。
+- **画像ファイル欠損・破損・不正パス**: `resolveMediaFilePath` が `null` を返すか `Image.file` の `errorBuilder` が呼ばれた場合、例外を伝播させず代替プレースホルダー（SC-07 単一写真は横幅維持の「画像を読み込めませんでした」枠、複数写真は `FittedBox` で文字拡大オーバーフロー防止済みの代替枠、SC-18 表紙は古書表紙アイコン枠）を表示し、同一記録の感想・日付・他写真や同日付の他記録の閲覧を妨げない。
+- **任意項目の省略・空白のみ入力（FR-A03）**: `AlbumEntryPresentation` が未入力・空白のみの感想／次回メモを `null` 扱いとし、写真なし・文章なし・次回メモなし・日付のみの全パターンで空枠や架空文言を描画せず、元の保存データを改変しない。
 - **多重遷移・非同期競合**: `AdventureAlbumController` の世代カウンタで遅延レスポンスによる上書きを防止し、SC-05 では `isGameActionDisabled` により削除・編集中にアルバム画面へ誤遷移しないよう抑止する。
-- **読み取り専用・インメモリ保全**: アルバム関連のすべての操作（日付別グルーピングおよび時系列順切替を含む）で DB 書き込み・ファイル削除・元写真へのアクセスを一切行わず、既存ゲーム・冒険記録・管理コピー・端末元写真を完全に保護する。
+- **読み取り専用・インメモリ保全**: アルバム関連のすべての操作（日付別グルーピング、時系列順切替、および `AlbumEntryPresentation` による一体表示モデル生成を含む）で DB 書き込み・ファイル削除・元写真へのアクセスを一切行わず、既存ゲーム・冒険記録・管理コピー・端末元写真を完全に保護する。
 
 <!-- trace: AC-TMGR-52-3: detailed-design -->
 <!-- trace: AC-TMGR-54-3: detailed-design -->
+<!-- trace: AC-TMGR-53-3: detailed-design -->
 
 ## 4. 変更履歴
 
@@ -180,3 +218,5 @@ SC-07 で対象ゲームを表示する際は常に `final currentGame = control
 | 2026-12-27 | TMGR-103 | コード／セキュリティレビュー軽微指摘対応（SR-TMGR-103-01: `CustomScrollView` + `SliverList.builder` 遅延描画、CR-TMGR-103-03: `Wrap` 折り返し） |
 | 2026-12-28 | TMGR-105 | FR-A02（TMGR-54 / 統合元 TMGR-108）追加：`AlbumDateGroup`・`AlbumTimelineOrder`・Controller 日付別派生状態・SC-07 平坦化タイムライン遅延描画・日付見出し・同日内順序・並び順切替契約を定義 |
 | 2026-12-28 | TMGR-105 | 設計レビュー指摘対応（DR-TMGR-105-02: FR-A01 の `AlbumMediaThumbnail`・SC-18 5段階状態分岐・SC-03/04/05 接続契約・エラー定型文・`ArgumentError` 契約を正本へ完全復元し、FR-A02 セッション内並び順保持とアプリ再起動時既定復帰を明記） |
+| 2026-12-30 | TMGR-104 | FR-A03（TMGR-53 / 統合元 TMGR-109）追加：純粋 Dart `AlbumEntryPresentation`・`AlbumEntryLayoutMode`、`AlbumMediaThumbnail.semanticLabel`、SC-07 一体表示カード（紙テープ装飾・複数写真順序バッジ・欠損時フル幅＆文字拡大耐性・省略時非表示契約・Semantics コンテナ構造）を定義 |
+| 2026-12-30 | TMGR-104 | 設計レビュー指摘対応（DR-TMGR-104-01: `AppBar.title` の `FittedBox` 保護と `_buildGameInfoBar` 上段の `Wrap` 化・複数写真欠損時の下部バッジ余白確保を明記、DR-TMGR-104-02: `semanticSummaryLabel` を削除し `Semantics(container: true, explicitChildNodes: true)`＋子要素順次読み上げへ統一） |

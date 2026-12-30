@@ -19,6 +19,7 @@ class AlbumMediaThumbnail extends StatefulWidget {
     this.cacheWidth = 600,
     this.borderRadius = 10,
     this.imageKey,
+    this.semanticLabel,
   });
 
   final MediaAsset asset;
@@ -29,6 +30,7 @@ class AlbumMediaThumbnail extends StatefulWidget {
   final int cacheWidth;
   final double borderRadius;
   final Key? imageKey;
+  final String? semanticLabel;
 
   @override
   State<AlbumMediaThumbnail> createState() => _AlbumMediaThumbnailState();
@@ -110,6 +112,7 @@ class _AlbumMediaThumbnailState extends State<AlbumMediaThumbnail> {
               width: widget.width,
               height: widget.height,
               cacheWidth: widget.cacheWidth,
+              semanticLabel: widget.semanticLabel,
               errorBuilder: (context, error, stackTrace) =>
                   widget.missingBuilder(context),
             ),

@@ -1,14 +1,15 @@
-# データ設計書: ゲーム別冒険アルバム閲覧・日付別時系列表示機能
+# データ設計書: ゲーム別冒険アルバム閲覧・日付別時系列表示・写真と感想の一体表示機能
 
-対象チケット: TMGR-52 / TMGR-103（統合元 TMGR-106）、TMGR-54 / TMGR-105（統合元 TMGR-108） / 機能要件: FR-A01・FR-A02
+対象チケット: TMGR-52 / TMGR-103（統合元 TMGR-106）、TMGR-54 / TMGR-105（統合元 TMGR-108）、TMGR-53 / TMGR-104（統合元 TMGR-109） / 機能要件: FR-A01・FR-A02・FR-A03
 <!-- trace: FR-A01: data-design -->
 <!-- trace: FR-A02: data-design -->
+<!-- trace: FR-A03: data-design -->
 
 ## 1. 永続化・参照方針
 
 - ローカルファースト要件に従い、既存の `games.db`（SQLite スキーマバージョン 3：`games` / `adventure_entries` / `media_assets`）およびアプリ専用永続管理領域（`media/original/{mediaId}.{ext}`）を **読み取り専用** で参照する。
-- Confluence「テーブル・ファイル要件定義書 v0.1」第5章および第6章の方針に従い、独立したアルバムマスタテーブルや日付別インデックス補助テーブル・並び順永続テーブルは新設せず、既存の 3 テーブルからゲーム別記録一覧・アルバム一覧集計を取得し、日付別グルーピングおよび時系列順（新しい順／古い順）の切替は Domain 層の純粋関数で実行する。
-- したがって TMGR-103 および TMGR-105（FR-A02）では **DB スキーマ変更およびマイグレーションは発生しない（`AppDatabase.schemaVersion = 3` を維持）**。
+- Confluence「テーブル・ファイル要件定義書 v0.1」第5章・第6章・第12章の方針に従い、独立したアルバムマスタテーブルや日付別インデックス補助テーブル・並び順永続テーブル・一体表示用補助テーブルは新設せず、既存の 3 テーブルからゲーム別記録一覧・画像参照（`media_assets`）・アルバム一覧集計を取得し、日付別グルーピング・時系列順切替・写真と感想の一体表示モデル導出はすべて Domain 層の純粋関数で実行する。
+- したがって TMGR-103・TMGR-105（FR-A02）・TMGR-104（FR-A03）では **DB スキーマ変更およびマイグレーションは発生しない（`AppDatabase.schemaVersion = 3` を維持）**。
 - 外部通信は行わず、オフラインで完全に完結する。
 
 ## 2. 参照対象テーブルと既存インデックスの活用
@@ -83,9 +84,16 @@
    - 同日内の並び順は `AlbumTimelineOrder.newestFirst` で `createdAt(UTC) DESC, id ASC`、`AlbumTimelineOrder.oldestFirst` で `createdAt(UTC) ASC, id ASC` として決定的に整列する。
    - FR-M04 による `adventure_entries.played_on` 更新（`UPDATE`）後は、次回 `getAlbumEntriesByGameId` 実行時に SQLite の最新 `played_on` から再グルーピングされ、日付見出しと時系列順が自動整合する。
 
+5. **Domain 層の写真・感想一体表示データ契約（FR-A03）**:
+   - `adventure_entries.comment`（NULL 許容）・`adventure_entries.next_time_memo`（NULL 許容）・`media_assets`（0 件以上）の任意の組み合わせ（全 8 パターン）を `AlbumEntryPresentation.fromEntry` で非破壊に読み取る。
+   - 複数画像は `media_assets.sort_order ASC, id ASC` の順序を Domain 層でも防御的に保証した不変リストとして扱い、入力の `AdventureEntry` や DB レコードを一切改変しない。
+   - 未保存・`NULL`・空白のみの項目は `null` として扱い、存在しない文章や写真を補完・捏造しない。
+
 <!-- trace: AC-TMGR-52-2: data-design -->
 <!-- trace: AC-TMGR-54-1: data-design -->
 <!-- trace: AC-TMGR-54-2: data-design -->
+<!-- trace: AC-TMGR-53-1: data-design -->
+<!-- trace: AC-TMGR-53-2: data-design -->
 
 ## 4. ファイル参照の安全性とデータ保全・復旧
 
@@ -94,15 +102,16 @@
   - `..`・絶対パス・バックスラッシュ・制御文字を含む不正パス、および管理ルート配下を指さないパス・シンボリックリンクは `null` を返して読み込みを遮断する。
 - **画像ファイル欠損時の継続性（TF-C06）**:
   - DB の `media_assets` 行が残っていても実体ファイルが欠損・破損している場合、`resolveManagedFilePath` が `null` を返すか `Image.file` の `errorBuilder` が代替枠を描画するため、DB レコードを勝手に削除せず同日他記録を含む冒険記録の閲覧を継続できる。
-- **既存データ・元写真の不変性（`AC-TMGR-52-3` / `AC-TMGR-54-3`）**:
+- **既存データ・元写真の不変性（`AC-TMGR-52-3` / `AC-TMGR-54-3` / `AC-TMGR-53-3`）**:
   - `LocalAdventureAlbumRepository` は `SELECT` クエリのみを実行し、`INSERT` / `UPDATE` / `DELETE` を一切実行しない。
-  - 日付別グルーピングおよび時系列順切替（新しい順／古い順）はインメモリ派生処理であり、DB・管理コピー画像・端末元写真を一切変更・削除しない。
-  - アプリ再起動後も同一の `games.db` とアプリ専用永続領域から全ゲーム・同日複数記録を含む全冒険記録・画像参照がそのまま復元される。
+  - 日付別グルーピング、時系列順切替（新しい順／古い順）、および写真・日付・感想一体表示モデルの構築はすべてインメモリ派生処理であり、DB・管理コピー画像・端末元写真を一切変更・削除しない。
+  - アプリ再起動後も同一の `games.db` とアプリ専用永続領域から全ゲーム・同日複数記録および写真なし／文章なし／複数写真を含む全冒険記録・画像参照がそのまま復元される。
 - **スキーマ移行・復旧方針**:
   - スキーマバージョンは v3 のまま維持する。既存の v1→v3 / v2→v3 移行ロジックは変更せず、既存テストで引き続き回帰保護する。
 
 <!-- trace: AC-TMGR-52-3: data-design -->
 <!-- trace: AC-TMGR-54-3: data-design -->
+<!-- trace: AC-TMGR-53-3: data-design -->
 
 ## 5. 変更履歴
 
@@ -110,3 +119,4 @@
 | --- | --- | --- |
 | 2026-12-19 | TMGR-103 | 初版作成（FR-A01 / TMGR-52 / 統合元 TMGR-106：スキーマ v3 非変更・SC-18 一括集計クエリ・SC-07 ゲーム別読み取りクエリ・パス検証・読み取り専用データ保全を定義） |
 | 2026-12-28 | TMGR-105 | FR-A02（TMGR-54 / 統合元 TMGR-108）追加：スキーマ v3 非変更確認、同日複数記録の全件安定取得・画像 `entry_id` 結合・Domain 層日付グルーピング無欠落契約・FR-M04 日付変更後の再整合・インメモリ時系列切替によるデータ不変性を追記 |
+| 2026-12-30 | TMGR-104 | FR-A03（TMGR-53 / 統合元 TMGR-109）追加：スキーマ v3 非変更確認、`comment`/`next_time_memo` NULL 許容と `media_assets` 0..N 件の全 8 組み合わせ非破壊読み取り、`sort_order ASC, id ASC` 防御保証、未保存項目の非捏造契約を追記 |

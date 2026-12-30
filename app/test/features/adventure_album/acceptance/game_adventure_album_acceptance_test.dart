@@ -1309,5 +1309,527 @@ void main() {
       expect(photoOk.existsSync(), isTrue);
       expect(photoMissingSrc.existsSync(), isTrue);
     });
+
+    testWidgets(
+      'AT-A06（FR-A03）: 全5バリエーション一体表示・SC-06編集による構成切替反映・再起動後の全データ＆画像保全',
+      (tester) async {
+        final photo1 = File(p.join(devicePhotoDir.path, 'a06_1.png'))
+          ..writeAsBytesSync(_pngBytesA);
+        final photo2 = File(p.join(devicePhotoDir.path, 'a06_2.png'))
+          ..writeAsBytesSync(_pngBytesA);
+        final photoAdded = File(p.join(devicePhotoDir.path, 'a06_added.png'))
+          ..writeAsBytesSync(_pngBytesA);
+
+        final s1 = await launchSession(tester);
+
+        final game = Game.create(
+          id: 'game-a03-e2e',
+          title: '写真と感想の冒険譚',
+          platform: 'Switch',
+        );
+
+        await tester.runAsync(() async {
+          await s1.gameRepo.saveGame(game);
+
+          final a1 = await s1.storage.importImage(
+            entryId: 'e-a06-1',
+            mediaId: 'm-a06-1-0',
+            sourcePath: photo1.path,
+            sortOrder: 0,
+          );
+          final a2 = await s1.storage.importImage(
+            entryId: 'e-a06-1',
+            mediaId: 'm-a06-1-1',
+            sourcePath: photo2.path,
+            sortOrder: 1,
+          );
+          final aSingle = await s1.storage.importImage(
+            entryId: 'e-a06-2',
+            mediaId: 'm-a06-2-0',
+            sourcePath: photo1.path,
+            sortOrder: 0,
+          );
+
+          // 1. 複数写真 + 改行/絵文字/サロゲートペア感想 + 次回メモ (photoAndComment)
+          await s1.entryRepo.saveEntry(
+            AdventureEntry.create(
+              id: 'e-a06-1',
+              gameId: game.id,
+              playedOn: DateTime(2026, 11, 25),
+              comment: '複数写真と感想 🗺️\nサロゲートペア𠮟もそのまま',
+              nextTimeMemo: '次は北の洞窟へ',
+              mediaAssets: [a1, a2],
+              now: DateTime.utc(2026, 11, 25, 10, 0),
+            ),
+          );
+          // 2. 単一写真のみ・文章なし (photoOnly)
+          await s1.entryRepo.saveEntry(
+            AdventureEntry.create(
+              id: 'e-a06-2',
+              gameId: game.id,
+              playedOn: DateTime(2026, 11, 24),
+              mediaAssets: [aSingle],
+              now: DateTime.utc(2026, 11, 24, 10, 0),
+            ),
+          );
+          // 3. 写真なし + 感想のみ (commentOnly)
+          await s1.entryRepo.saveEntry(
+            AdventureEntry.create(
+              id: 'e-a06-3',
+              gameId: game.id,
+              playedOn: DateTime(2026, 11, 23),
+              comment: '写真なし感想の記録\n編集で写真を後付け予定',
+              now: DateTime.utc(2026, 11, 23, 10, 0),
+            ),
+          );
+          // 4. 次回メモのみ (nextMemoOnly)
+          await s1.entryRepo.saveEntry(
+            AdventureEntry.create(
+              id: 'e-a06-4',
+              gameId: game.id,
+              playedOn: DateTime(2026, 11, 22),
+              nextTimeMemo: 'メモのみ記録：回復アイテムを買う',
+              now: DateTime.utc(2026, 11, 22, 10, 0),
+            ),
+          );
+          // 5. 日付のみ (dateOnly)
+          await s1.entryRepo.saveEntry(
+            AdventureEntry.create(
+              id: 'e-a06-5',
+              gameId: game.id,
+              playedOn: DateTime(2026, 11, 21),
+              now: DateTime.utc(2026, 11, 21, 10, 0),
+            ),
+          );
+          await s1.gameController.loadGames();
+        });
+        await tester.pumpAndSettle();
+
+        // 1. SC-03 → SC-05 → SC-07 で全 5 パターンを破綻なく閲覧
+        await tester.tap(find.text('写真と感想の冒険譚'));
+        await settleWithRealIo(tester);
+        await tester.ensureVisible(
+          find.byKey(const Key('game_detail_album_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('game_detail_album_button')));
+        await settleWithRealIo(tester);
+
+        final mainScroll = find.byType(Scrollable).first;
+        // e-a06-1: 複数写真(1/2, 2/2) + 感想 + 次回メモ
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-1')),
+          220,
+          scrollable: mainScroll,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_media_index_m-a06-1-0')),
+              )
+              .data,
+          '1 / 2',
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('album_entry_media_index_m-a06-1-1')),
+              )
+              .data,
+          '2 / 2',
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_next_memo_section_e-a06-1')),
+          findsOneWidget,
+        );
+
+        // e-a06-2: 写真のみ（感想枠・区切り線・日付のみ表記なし）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-2')),
+          220,
+          scrollable: mainScroll,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a06-2')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-2')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_divider_e-a06-2')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_date_only_e-a06-2')),
+          findsNothing,
+        );
+
+        // e-a06-3: 感想のみ（写真枠なし）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-3')),
+          220,
+          scrollable: mainScroll,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a06-3')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-3')),
+          findsOneWidget,
+        );
+
+        // e-a06-4: 次回メモのみ（写真・感想・日付のみ表記なし）
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-4')),
+          220,
+          scrollable: mainScroll,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a06-4')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-4')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_next_memo_section_e-a06-4')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_date_only_e-a06-4')),
+          findsNothing,
+        );
+
+        // e-a06-5: 日付のみ
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-5')),
+          220,
+          scrollable: mainScroll,
+        );
+        await settleWithRealIo(tester);
+        expect(
+          find.byKey(const Key('album_entry_date_only_e-a06-5')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // 2. SC-05 → SC-06 編集で構成切替:
+        // (a) e-a06-1 の感想を空欄にして photoAndComment → photoOnly へ遷移
+        await tester.tap(find.byKey(const Key('album_back_button')));
+        await settleWithRealIo(tester);
+        expect(find.text('SC-05'), findsOneWidget);
+
+        final editBtn1 = find.byKey(const Key('adventure_entry_edit_e-a06-1'));
+        await tester.scrollUntilVisible(
+          editBtn1,
+          220,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(editBtn1);
+        await settleWithRealIo(tester);
+
+        await tester.enterText(
+          find.byKey(const Key('adventure_comment_field')),
+          '',
+        );
+        final saveBtn = find.byKey(const Key('adventure_save_button'));
+        await tester.ensureVisible(saveBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(saveBtn);
+        await settleWithRealIo(tester);
+
+        // (b) e-a06-3 へ写真を追加して commentOnly → photoAndComment へ遷移
+        final editBtn3 = find.byKey(const Key('adventure_entry_edit_e-a06-3'));
+        await tester.scrollUntilVisible(
+          editBtn3,
+          220,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(editBtn3);
+        await settleWithRealIo(tester);
+
+        s1.picker.nextResult = AdventureImagePickResult.selected([
+          SelectedImageCandidate(
+            sourcePath: photoAdded.path,
+            displayName: 'a06_added.png',
+          ),
+        ]);
+        final pickBtn = find.byKey(const Key('adventure_photo_pick_button'));
+        await tester.ensureVisible(pickBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(pickBtn);
+        await settleWithRealIo(tester);
+
+        await tester.ensureVisible(saveBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(saveBtn);
+        await settleWithRealIo(tester);
+
+        // SC-07 を開き、編集による構成切替が即時反映されていることを確認
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('game_detail_album_button')),
+          -300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('game_detail_album_button')));
+        await settleWithRealIo(tester);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-1')),
+          220,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await settleWithRealIo(tester);
+        // e-a06-1: 複数写真あり・感想なし・次回メモあり
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a06-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-1')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_divider_e-a06-1')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('album_entry_next_memo_section_e-a06-1')),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('album_entry_card_e-a06-3')),
+          260,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await settleWithRealIo(tester);
+        // e-a06-3: 写真追加済み・感想あり (photoAndComment)
+        expect(
+          find.byKey(const Key('album_entry_media_gallery_e-a06-3')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('album_entry_comment_e-a06-3')),
+          findsOneWidget,
+        );
+
+        // 3. DBクローズ→新セッション再起動後も全 5 件・管理コピー画像・元写真・スキーマ v3 が完全保全
+        await tester.runAsync(() => s1.db.close());
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        final s2 = await launchSession(tester);
+        final schemaVer = await tester.runAsync(() async {
+          final db = await s2.db.open();
+          return db.getVersion();
+        });
+        expect(schemaVer, AppDatabase.schemaVersion);
+
+        await tester.tap(find.text('写真と感想の冒険譚'));
+        await settleWithRealIo(tester);
+        await tester.ensureVisible(
+          find.byKey(const Key('game_detail_album_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('game_detail_album_button')));
+        await settleWithRealIo(tester);
+
+        expect(find.text('5件'), findsOneWidget);
+        final reloadedEntries = await tester.runAsync(
+          () => s2.entryRepo.getEntriesByGameId(game.id),
+        );
+        expect(reloadedEntries!.length, 5);
+        final e3Reloaded = reloadedEntries.firstWhere((e) => e.id == 'e-a06-3');
+        expect(e3Reloaded.mediaAssets.length, 1);
+        final managedAdded = await tester.runAsync(
+          () => s2.storage.resolveManagedFilePath(
+            e3Reloaded.mediaAssets.single.originalPath,
+          ),
+        );
+        expect(managedAdded, isNotNull);
+        expect(File(managedAdded!).existsSync(), isTrue);
+        expect(photo1.existsSync(), isTrue);
+        expect(photo2.existsSync(), isTrue);
+        expect(photoAdded.existsSync(), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('AT-A07（FR-A03）: 単一/複数画像欠損・破損と読み込み障害再試行でも既存DB・管理コピー・元写真を保護する', (
+      tester,
+    ) async {
+      final photoSingleSrc = File(
+        p.join(devicePhotoDir.path, 'a07_single_src.png'),
+      )..writeAsBytesSync(_pngBytesA);
+      final photoValidSrc = File(
+        p.join(devicePhotoDir.path, 'a07_valid_src.png'),
+      )..writeAsBytesSync(_pngBytesA);
+      final photoCorruptSrc = File(
+        p.join(devicePhotoDir.path, 'a07_corrupt_src.png'),
+      )..writeAsBytesSync(_pngBytesA);
+
+      final s = await launchSession(tester);
+      final game = Game.create(id: 'game-a03-fault', title: '欠損破損保護ゲーム');
+
+      await tester.runAsync(() async {
+        await s.gameRepo.saveGame(game);
+
+        final singleAsset = await s.storage.importImage(
+          entryId: 'e-a07-single',
+          mediaId: 'm-a07-single',
+          sourcePath: photoSingleSrc.path,
+          sortOrder: 0,
+        );
+        final validAsset = await s.storage.importImage(
+          entryId: 'e-a07-multi',
+          mediaId: 'm-a07-valid',
+          sourcePath: photoValidSrc.path,
+          sortOrder: 0,
+        );
+        final corruptAsset = await s.storage.importImage(
+          entryId: 'e-a07-multi',
+          mediaId: 'm-a07-corrupt',
+          sourcePath: photoCorruptSrc.path,
+          sortOrder: 1,
+        );
+
+        await s.entryRepo.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a07-single',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 25),
+            comment: '単一写真欠損でも感想を閲覧継続',
+            mediaAssets: [singleAsset],
+            now: DateTime.utc(2026, 11, 25, 10, 0),
+          ),
+        );
+        await s.entryRepo.saveEntry(
+          AdventureEntry.create(
+            id: 'e-a07-multi',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 24),
+            comment: '複数写真の一部破損でも正常写真と感想を閲覧継続',
+            mediaAssets: [validAsset, corruptAsset],
+            now: DateTime.utc(2026, 11, 24, 10, 0),
+          ),
+        );
+
+        // 単一写真の管理コピーを削除し、複数写真2枚目の管理コピーを破損バイト列へ改変
+        final singleManaged = (await s.storage.resolveManagedFilePath(
+          singleAsset.originalPath,
+        ))!;
+        File(singleManaged).deleteSync();
+        final corruptManaged = (await s.storage.resolveManagedFilePath(
+          corruptAsset.originalPath,
+        ))!;
+        File(corruptManaged).writeAsBytesSync(<int>[0, 1, 2, 3, 4]);
+
+        await s.gameController.loadGames();
+      });
+      await tester.pumpAndSettle();
+
+      // 1. 初回読み込み障害 → 再試行復旧
+      await tester.tap(find.text('欠損破損保護ゲーム'));
+      await settleWithRealIo(tester);
+
+      s.faultAlbumRepo.failAlbum = true;
+      await tester.ensureVisible(
+        find.byKey(const Key('game_detail_album_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('game_detail_album_button')));
+      await settleWithRealIo(tester);
+      expect(find.byKey(const Key('album_error_state')), findsOneWidget);
+
+      s.faultAlbumRepo.failAlbum = false;
+      await tester.tap(find.byKey(const Key('album_retry_button')));
+      await settleWithRealIo(tester);
+
+      // 単一写真欠損：フル幅維持代替枠 + 感想表示
+      final mainScroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('album_entry_media_missing_m-a07-single')),
+        200,
+        scrollable: mainScroll,
+      );
+      await settleWithRealIo(tester);
+      final galleryRect = tester.getRect(
+        find.byKey(const Key('album_entry_media_gallery_e-a07-single')),
+      );
+      final missingRect = tester.getRect(
+        find.byKey(const Key('album_entry_media_missing_m-a07-single')),
+      );
+      expect(missingRect.width, greaterThanOrEqualTo(galleryRect.width - 20));
+      expect(find.text('単一写真欠損でも感想を閲覧継続'), findsOneWidget);
+
+      // 複数写真（正常 + 破損）：正常サムネイル・破損代替枠・感想がすべて破綻なく共存
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('album_entry_card_e-a07-multi')),
+        260,
+        scrollable: mainScroll,
+      );
+      await settleWithRealIo(tester);
+      expect(
+        find.byKey(const Key('album_entry_media_image_m-a07-valid')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('album_entry_media_missing_m-a07-corrupt')),
+        findsOneWidget,
+      );
+      expect(find.text('複数写真の一部破損でも正常写真と感想を閲覧継続'), findsOneWidget);
+
+      // 2. 表示中再読込障害 → エラーバナー表示＆キャッシュ維持 → 再試行復旧
+      s.faultAlbumRepo.failAlbum = true;
+      await tester.runAsync(() => s.albumController.loadAlbumForGame(game.id));
+      await settleWithRealIo(tester);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('album_error_banner')),
+        -300,
+        scrollable: mainScroll,
+      );
+      await settleWithRealIo(tester);
+      expect(find.byKey(const Key('album_error_banner')), findsOneWidget);
+
+      s.faultAlbumRepo.failAlbum = false;
+      await tester.tap(find.byKey(const Key('album_retry_button')));
+      await settleWithRealIo(tester);
+      expect(find.byKey(const Key('album_error_banner')), findsNothing);
+
+      // 3. DB レコード・正常画像管理コピー・全端末元画像が一切失われていないこと
+      final persisted = await tester.runAsync(
+        () => s.entryRepo.getEntriesByGameId(game.id),
+      );
+      expect(persisted!.length, 2);
+      final multiEntry = persisted.firstWhere((e) => e.id == 'e-a07-multi');
+      expect(multiEntry.mediaAssets.length, 2);
+      final validManaged = await tester.runAsync(
+        () => s.storage.resolveManagedFilePath(
+          multiEntry.mediaAssets.first.originalPath,
+        ),
+      );
+      expect(validManaged, isNotNull);
+      expect(File(validManaged!).existsSync(), isTrue);
+      expect(photoSingleSrc.existsSync(), isTrue);
+      expect(photoValidSrc.existsSync(), isTrue);
+      expect(photoCorruptSrc.existsSync(), isTrue);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

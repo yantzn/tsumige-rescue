@@ -8,10 +8,11 @@ import '../../adventure_record/presentation/adventure_record_controller.dart';
 import '../../game_library/domain/game.dart';
 import '../../game_library/presentation/play_status_badge.dart';
 import '../domain/album_date_group.dart';
+import '../domain/album_entry_presentation.dart';
 import 'adventure_album_controller.dart';
 import 'album_media_thumbnail.dart';
 
-/// SC-07: ゲーム別冒険アルバム画面（FR-A01・FR-A02）
+/// SC-07: ゲーム別冒険アルバム画面（FR-A01・FR-A02・FR-A03）
 class AdventureAlbumScreen extends StatefulWidget {
   const AdventureAlbumScreen({
     super.key,
@@ -143,29 +144,34 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                 ),
               ),
             ),
-            title: const Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '冒険アルバム',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: AntiqueBookColors.inkPrimary,
+            title: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '冒険アルバム',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                      color: AntiqueBookColors.inkPrimary,
+                    ),
                   ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'SC-07',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.0,
-                    color: AntiqueBookColors.inkSecondary,
+                  SizedBox(height: 2),
+                  Text(
+                    'SC-07',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.0,
+                      color: AntiqueBookColors.inkSecondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             actions: const [SizedBox(width: 64)],
           ),
@@ -529,11 +535,15 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Wrap(
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -574,24 +584,25 @@ class _AdventureAlbumScreenState extends State<AdventureAlbumScreen> {
                       ),
                   ],
                 ),
-              ),
-              if (widget.openedFromAlbumList) ...[
-                const SizedBox(width: 8),
-                TextButton(
-                  key: const Key('album_back_to_list_button'),
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AntiqueBookColors.leatherPrimary,
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                if (widget.openedFromAlbumList)
+                  TextButton(
+                    key: const Key('album_back_to_list_button'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AntiqueBookColors.leatherPrimary,
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    child: const Text(
+                      '一覧へ戻る ›',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                  child: const Text(
-                    '一覧へ戻る ›',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -873,64 +884,71 @@ class _NotebookPageShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AntiqueBookColors.paperSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AntiqueBookColors.borderDefault, width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x185E4D3B),
-            blurRadius: 10,
-            offset: Offset(0, 4),
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AntiqueBookColors.paperSurface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: AntiqueBookColors.borderDefault,
+            width: 1.2,
           ),
-        ],
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: 22,
-              decoration: const BoxDecoration(
-                color: AntiqueBookColors.agedPaperSurface,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(15),
-                  bottomLeft: Radius.circular(15),
-                ),
-                border: Border(
-                  right: BorderSide(
-                    color: AntiqueBookColors.borderDefault,
-                    width: 1,
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x185E4D3B),
+              blurRadius: 10,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 22,
+                decoration: const BoxDecoration(
+                  color: AntiqueBookColors.agedPaperSurface,
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(15),
+                    bottomLeft: Radius.circular(15),
+                  ),
+                  border: Border(
+                    right: BorderSide(
+                      color: AntiqueBookColors.borderDefault,
+                      width: 1,
+                    ),
                   ),
                 ),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: List.generate(
-                  4,
-                  (_) => Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: AntiqueBookColors.paperSurface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AntiqueBookColors.borderDefault,
-                        width: 1,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: List.generate(
+                    4,
+                    (_) => Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: AntiqueBookColors.paperSurface,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AntiqueBookColors.borderDefault,
+                          width: 1,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-                child: child,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                  child: child,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1163,9 +1181,7 @@ class _AlbumPageCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasMedia = entry.hasMedia;
-    final hasComment = entry.hasComment;
-    final hasNextMemo = entry.hasNextTimeMemo;
+    final presentation = AlbumEntryPresentation.fromEntry(entry);
 
     return _NotebookPageShell(
       key: Key('album_entry_card_${entry.id}'),
@@ -1173,9 +1189,9 @@ class _AlbumPageCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _AlbumRibbon(label: '$gameTitle  冒険の記録'),
-          if (hasMedia) ...[
+          if (presentation.hasMedia) ...[
             const SizedBox(height: 14),
-            _buildPhotoFrame(context),
+            _buildPhotoFrame(context, presentation),
           ],
           const SizedBox(height: 12),
           SizedBox(
@@ -1202,7 +1218,7 @@ class _AlbumPageCard extends StatelessWidget {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            entry.formattedPlayedOn,
+                            presentation.formattedDate,
                             key: Key('album_entry_date_${entry.id}'),
                             style: const TextStyle(
                               fontSize: 14,
@@ -1213,9 +1229,9 @@ class _AlbumPageCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (hasMedia && entry.mediaAssets.length > 1)
+                    if (presentation.hasMultiplePhotos)
                       Text(
-                        '写真 ${entry.mediaAssets.length}枚',
+                        '写真 ${presentation.photoCount}枚',
                         key: Key('album_entry_media_count_${entry.id}'),
                         style: const TextStyle(
                           fontSize: 12,
@@ -1261,11 +1277,19 @@ class _AlbumPageCard extends StatelessWidget {
               ],
             ),
           ),
-          if (hasComment) ...[
-            const SizedBox(height: 12),
+          if (presentation.hasComment) ...[
+            const SizedBox(height: 10),
+            Divider(
+              key: Key('album_entry_comment_divider_${entry.id}'),
+              height: 1,
+              thickness: 1,
+              color: AntiqueBookColors.borderDefault.withValues(alpha: 0.45),
+            ),
+            const SizedBox(height: 10),
             Text(
-              entry.comment!,
+              presentation.displayComment!,
               key: Key('album_entry_comment_${entry.id}'),
+              softWrap: true,
               style: const TextStyle(
                 fontSize: 14,
                 height: 1.65,
@@ -1273,7 +1297,7 @@ class _AlbumPageCard extends StatelessWidget {
               ),
             ),
           ],
-          if (hasNextMemo) ...[
+          if (presentation.hasNextTimeMemo) ...[
             const SizedBox(height: 12),
             Container(
               key: Key('album_entry_next_memo_section_${entry.id}'),
@@ -1296,8 +1320,9 @@ class _AlbumPageCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    entry.nextTimeMemo!,
+                    presentation.displayNextTimeMemo!,
                     key: Key('album_entry_next_memo_${entry.id}'),
+                    softWrap: true,
                     style: const TextStyle(
                       fontSize: 13,
                       height: 1.5,
@@ -1308,7 +1333,7 @@ class _AlbumPageCard extends StatelessWidget {
               ),
             ),
           ],
-          if (entry.isDateOnly) ...[
+          if (presentation.isDateOnly) ...[
             const SizedBox(height: 10),
             Text(
               '日付のみの冒険記録',
@@ -1324,34 +1349,76 @@ class _AlbumPageCard extends StatelessWidget {
     );
   }
 
-  Widget _buildPhotoFrame(BuildContext context) {
-    if (entry.mediaAssets.length == 1) {
-      final asset = entry.mediaAssets.first;
-      return Container(
-        key: Key('album_entry_media_gallery_${entry.id}'),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFDF8),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AntiqueBookColors.borderDefault, width: 1),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x165E4D3B),
-              blurRadius: 6,
-              offset: Offset(0, 2),
+  Widget _buildPhotoFrame(
+    BuildContext context,
+    AlbumEntryPresentation presentation,
+  ) {
+    final mediaAssets = presentation.orderedMediaAssets;
+    if (mediaAssets.length == 1) {
+      final asset = mediaAssets.first;
+      return Stack(
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            key: Key('album_entry_media_gallery_${entry.id}'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFDF8),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AntiqueBookColors.borderDefault,
+                width: 1,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x165E4D3B),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: AlbumMediaThumbnail(
-          asset: asset,
-          controller: controller,
-          width: double.infinity,
-          height: 196,
-          cacheWidth: 800,
-          borderRadius: 6,
-          imageKey: Key('album_entry_media_image_${asset.id}'),
-          missingBuilder: (_) => _buildMissingPhotoBox(asset, width: null),
-        ),
+            child: AlbumMediaThumbnail(
+              asset: asset,
+              controller: controller,
+              width: double.infinity,
+              height: 196,
+              cacheWidth: 800,
+              borderRadius: 6,
+              semanticLabel: '写真 1枚',
+              imageKey: Key('album_entry_media_image_${asset.id}'),
+              missingBuilder: (ctx) => _buildMissingPhotoBox(
+                ctx,
+                asset,
+                width: double.infinity,
+                height: 196,
+              ),
+            ),
+          ),
+          Positioned(
+            top: -6,
+            child: ExcludeSemantics(
+              child: Container(
+                key: Key('album_entry_photo_tape_${entry.id}'),
+                width: 68,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: AntiqueBookColors.agedPaperSurface.withValues(
+                    alpha: 0.85,
+                  ),
+                  borderRadius: BorderRadius.circular(2),
+                  border: Border.all(
+                    color: AntiqueBookColors.borderDefault.withValues(
+                      alpha: 0.65,
+                    ),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -1360,10 +1427,10 @@ class _AlbumPageCard extends StatelessWidget {
       height: 152,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: entry.mediaAssets.length,
+        itemCount: mediaAssets.length,
         separatorBuilder: (context, index) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
-          final asset = entry.mediaAssets[index];
+          final asset = mediaAssets[index];
           return Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -1374,15 +1441,54 @@ class _AlbumPageCard extends StatelessWidget {
                 width: 1,
               ),
             ),
-            child: AlbumMediaThumbnail(
-              asset: asset,
-              controller: controller,
-              width: 184,
-              height: 138,
-              cacheWidth: 600,
-              borderRadius: 6,
-              imageKey: Key('album_entry_media_image_${asset.id}'),
-              missingBuilder: (_) => _buildMissingPhotoBox(asset, width: 184),
+            child: Stack(
+              children: [
+                AlbumMediaThumbnail(
+                  asset: asset,
+                  controller: controller,
+                  width: 184,
+                  height: 138,
+                  cacheWidth: 600,
+                  borderRadius: 6,
+                  semanticLabel: '写真 ${index + 1} / ${mediaAssets.length}',
+                  imageKey: Key('album_entry_media_image_${asset.id}'),
+                  missingBuilder: (ctx) => _buildMissingPhotoBox(
+                    ctx,
+                    asset,
+                    width: 184,
+                    height: 138,
+                    reserveBadgeBottomPadding: true,
+                  ),
+                ),
+                Positioned(
+                  right: 6,
+                  bottom: 6,
+                  child: ExcludeSemantics(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AntiqueBookColors.inkPrimary.withValues(
+                          alpha: 0.82,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${index + 1} / ${mediaAssets.length}',
+                        key: Key('album_entry_media_index_${asset.id}'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                          color: AntiqueBookColors.onLeather,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           );
         },
@@ -1390,36 +1496,60 @@ class _AlbumPageCard extends StatelessWidget {
     );
   }
 
-  Widget _buildMissingPhotoBox(MediaAsset asset, {required double? width}) {
+  Widget _buildMissingPhotoBox(
+    BuildContext context,
+    MediaAsset asset, {
+    required double width,
+    required double height,
+    bool reserveBadgeBottomPadding = false,
+  }) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final bottomPadding = reserveBadgeBottomPadding
+        ? (20.0 + textScaler.scale(11) * 1.4).clamp(28.0, 56.0)
+        : 12.0;
+    final innerMaxWidth = width.isFinite
+        ? (width - 24).clamp(120.0, 320.0)
+        : 240.0;
+
     return Container(
       key: Key('album_entry_media_missing_${asset.id}'),
       width: width,
-      height: width == null ? 196 : 138,
-      padding: const EdgeInsets.all(12),
+      height: height,
+      padding: EdgeInsets.fromLTRB(12, 10, 12, bottomPadding),
       decoration: BoxDecoration(
         color: AntiqueBookColors.agedPaperSurface,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: AntiqueBookColors.borderDefault, width: 1),
       ),
-      child: const Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.broken_image_outlined,
-            size: 28,
-            color: AntiqueBookColors.inkSecondary,
-          ),
-          SizedBox(height: 6),
-          Text(
-            '画像を読み込めませんでした',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.3,
-              color: AntiqueBookColors.inkSecondary,
+      child: Center(
+        child: FittedBox(
+          key: Key('album_entry_media_missing_content_${asset.id}'),
+          fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: innerMaxWidth),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.broken_image_outlined,
+                  size: 28,
+                  color: AntiqueBookColors.inkSecondary,
+                ),
+                SizedBox(height: 6),
+                Text(
+                  '画像を読み込めませんでした',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.3,
+                    color: AntiqueBookColors.inkSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
