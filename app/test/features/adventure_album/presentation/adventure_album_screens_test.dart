@@ -2025,5 +2025,726 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'WT-A11: SC-07 で全8組み合わせ(5レイアウトモード)・複数写真順序バッジ＆semanticLabel・最小長1文字/サロゲートペア・省略時非表示が破綻なく表示される',
+      (tester) async {
+        final src1 = File(p.join(tempDir.path, 'wta11_1.png'))
+          ..writeAsBytesSync(_pngBytes1);
+        final src2 = File(p.join(tempDir.path, 'wta11_2.png'))
+          ..writeAsBytesSync(_pngBytes1);
+        final asset1 = await tester.runAsync(
+          () => mediaStorage.importImage(
+            entryId: 'seed-11',
+            mediaId: 'm-11-seed-1',
+            sourcePath: src1.path,
+            sortOrder: 0,
+          ),
+        );
+        final asset2 = await tester.runAsync(
+          () => mediaStorage.importImage(
+            entryId: 'seed-11',
+            mediaId: 'm-11-seed-2',
+            sourcePath: src2.path,
+            sortOrder: 1,
+          ),
+        );
+
+        final game = Game.create(
+          id: 'game-a03-all8',
+          title: '遺跡のエコーズ',
+          platform: 'Switch',
+        );
+        await store.saveGame(game);
+
+        // 全 8 組み合わせを固定日付（新しい順で上から順に並ぶよう設定）で登録
+        // (1) 複数写真 + 改行・絵文字・サロゲートペア感想 + 次回メモ (photoAndComment)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-1',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 28),
+            comment: '森の奥で見つけた橋 🗺️\n古文書に𠮟の一文字があった',
+            nextTimeMemo: '次は東の塔を探索する',
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-e1-0',
+                entryId: 'e-1',
+                originalPath: asset1!.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: asset1.fileSizeBytes,
+                sortOrder: 0,
+              ),
+              MediaAsset.create(
+                id: 'm-e1-1',
+                entryId: 'e-1',
+                originalPath: asset2!.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: asset2.fileSizeBytes,
+                sortOrder: 1,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 28, 10, 0),
+          ),
+        );
+
+        // (2) 単一写真 + 感想 + 次回メモなし (photoAndComment / album.webp 主軸)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-2',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 27),
+            comment: '光が差し込んで思わずスクリーンショットを撮った',
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-e2-0',
+                entryId: 'e-2',
+                originalPath: asset1.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: asset1.fileSizeBytes,
+                sortOrder: 0,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 27, 10, 0),
+          ),
+        );
+
+        // (3) 単一写真のみ・感想なし・次回メモなし (photoOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-3',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 26),
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-e3-0',
+                entryId: 'e-3',
+                originalPath: asset2.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: asset2.fileSizeBytes,
+                sortOrder: 0,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 26, 10, 0),
+          ),
+        );
+
+        // (4) 単一写真 + 次回メモのみ・感想なし (photoOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-4',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 25),
+            nextTimeMemo: '写真だけの回。次は回復薬を補充する',
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-e4-0',
+                entryId: 'e-4',
+                originalPath: asset1.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: asset1.fileSizeBytes,
+                sortOrder: 0,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 25, 10, 0),
+          ),
+        );
+
+        // (5) 写真なし + 最小長 1 文字感想 + 次回メモなし (commentOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-5',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 24),
+            comment: '良',
+            now: DateTime.utc(2026, 11, 24, 10, 0),
+          ),
+        );
+
+        // (6) 写真なし + 改行感想 + 次回メモあり (commentOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-6',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 23),
+            comment: '写真なし1行目\n写真なし2行目',
+            nextTimeMemo: '次は町の宿屋から再開',
+            now: DateTime.utc(2026, 11, 23, 10, 0),
+          ),
+        );
+
+        // (7) 写真なし・感想なし + 次回メモのみ (nextMemoOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-7',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 22),
+            nextTimeMemo: 'メモだけの記録：ボス前のセーブポイント',
+            now: DateTime.utc(2026, 11, 22, 10, 0),
+          ),
+        );
+
+        // (8) 写真なし・感想なし・次回メモなし (dateOnly)
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-8',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 21),
+            now: DateTime.utc(2026, 11, 21, 10, 0),
+          ),
+        );
+
+        final semanticsHandle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AntiqueBookTheme.lightTheme,
+              home: AdventureAlbumScreen(
+                game: game,
+                controller: albumController,
+                adventureRecordController: recordController,
+              ),
+            ),
+          );
+          await pumpWithRealIo(tester);
+
+          final mainScrollable = find.byType(Scrollable).first;
+
+          // (1) 複数写真 + 感想(改行/絵文字/サロゲートペア) + 次回メモ
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-1')),
+            200,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-1')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_media_image_m-e1-0')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(const Key('album_entry_media_index_m-e1-0')),
+                )
+                .data,
+            '1 / 2',
+          );
+          expect(
+            find.byKey(const Key('album_entry_media_image_m-e1-1')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(const Key('album_entry_media_index_m-e1-1')),
+                )
+                .data,
+            '2 / 2',
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-1')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('album_entry_comment_e-1')))
+                .data,
+            '森の奥で見つけた橋 🗺️\n古文書に𠮟の一文字があった',
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-1')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-1')),
+            findsNothing,
+          );
+          // Semantics: 写真ラベルと感想本文が両立していること
+          expect(find.bySemanticsLabel('写真 1 / 2'), findsOneWidget);
+          expect(find.bySemanticsLabel('写真 2 / 2'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel('森の奥で見つけた橋 🗺️\n古文書に𠮟の一文字があった'),
+            findsOneWidget,
+          );
+
+          // (2) 単一写真 + 感想 + 次回メモなし（紙テープ装飾あり・次回メモ枠なし）
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-2')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-2')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_photo_tape_e-2')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_media_image_m-e2-0')),
+            findsOneWidget,
+          );
+          expect(find.bySemanticsLabel('写真 1枚'), findsWidgets);
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-2')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-2')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-2')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-2')),
+            findsNothing,
+          );
+
+          // (3) 単一写真のみ・感想なし・次回メモなし (photoOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-3')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-3')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-3')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-3')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-3')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-3')),
+            findsNothing,
+          );
+
+          // (4) 単一写真 + 次回メモのみ・感想なし (photoOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-4')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-4')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-4')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-4')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-4')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-4')),
+            findsNothing,
+          );
+
+          // (5) 写真なし + 最小長 1 文字感想 + 次回メモなし (commentOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-5')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-5')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-5')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('album_entry_comment_e-5')))
+                .data,
+            '良',
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-5')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-5')),
+            findsNothing,
+          );
+
+          // (6) 写真なし + 改行感想 + 次回メモあり (commentOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-6')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-6')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-6')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('album_entry_comment_e-6')))
+                .data,
+            '写真なし1行目\n写真なし2行目',
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-6')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-6')),
+            findsNothing,
+          );
+
+          // (7) 写真なし・感想なし + 次回メモのみ (nextMemoOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-7')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-7')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-7')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-7')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-7')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-7')),
+            findsNothing,
+          );
+
+          // (8) 写真なし・感想なし・次回メモなし (dateOnly)
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-8')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_gallery_e-8')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_divider_e-8')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-8')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_next_memo_section_e-8')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-8')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'WT-A12: 狭幅320dp/360dp×文字拡大1.6x/2.0xでAppBar・情報バー・単一フル幅欠損・複数欠損/破損タイル・長文連続文字がオーバーフローおよびバッジ重畳しない',
+      (tester) async {
+        final validSrc = File(p.join(tempDir.path, 'wta12_valid.png'))
+          ..writeAsBytesSync(_pngBytes1);
+        final validAsset = await tester.runAsync(
+          () => mediaStorage.importImage(
+            entryId: 'seed-12',
+            mediaId: 'm-12-valid',
+            sourcePath: validSrc.path,
+            sortOrder: 0,
+          ),
+        );
+        // 破損バイト列を管理領域へ配置（拡張子 png だが中身は不正バイト）
+        final corruptSrc = File(p.join(tempDir.path, 'wta12_corrupt.png'))
+          ..writeAsBytesSync(_pngBytes1);
+        final corruptAsset = await tester.runAsync(
+          () => mediaStorage.importImage(
+            entryId: 'seed-12',
+            mediaId: 'm-12-corrupt',
+            sourcePath: corruptSrc.path,
+            sortOrder: 2,
+          ),
+        );
+        final corruptPath = await tester.runAsync(
+          () => mediaStorage.resolveManagedFilePath(corruptAsset!.originalPath),
+        );
+        await tester.runAsync(
+          () => File(corruptPath!).writeAsBytes(<int>[1, 2, 3, 4, 5]),
+        );
+
+        final game = Game.create(
+          id: 'game-a03-stress',
+          title: 'とても長いタイトルの古書冒険クロニクル完全版デラックスエディション日本語六十文字超タイトルテスト用のゲーム名です',
+          platform: 'Nintendo Switch',
+        );
+        await store.saveGame(game);
+
+        // 1. 単一欠損画像 + 連続英数字120文字＆サロゲートペア＆改行長文感想
+        final longToken = 'A' * 120;
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-single-miss',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 25),
+            comment: '単一欠損でも感想継続 𠮟\n$longToken\n最終行まで折り返し表示',
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-single-miss',
+                entryId: 'e-single-miss',
+                originalPath: 'media/original/not-exist-single.png',
+                mimeType: 'image/png',
+                fileSizeBytes: 512,
+                sortOrder: 0,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 25, 10, 0),
+          ),
+        );
+
+        // 2. 複数画像（欠損1枚 + 正常1枚 + 破損バイト列1枚）+ 感想
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-multi-mix',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 24),
+            comment: '複数画像混在でも本文維持',
+            mediaAssets: [
+              MediaAsset.create(
+                id: 'm-mix-0-miss',
+                entryId: 'e-multi-mix',
+                originalPath: 'media/original/not-exist-multi.png',
+                mimeType: 'image/png',
+                fileSizeBytes: 256,
+                sortOrder: 0,
+              ),
+              MediaAsset.create(
+                id: 'm-mix-1-ok',
+                entryId: 'e-multi-mix',
+                originalPath: validAsset!.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: validAsset.fileSizeBytes,
+                sortOrder: 1,
+              ),
+              MediaAsset.create(
+                id: 'm-mix-2-corrupt',
+                entryId: 'e-multi-mix',
+                originalPath: corruptAsset!.originalPath,
+                mimeType: 'image/png',
+                fileSizeBytes: corruptAsset.fileSizeBytes,
+                sortOrder: 2,
+              ),
+            ],
+            now: DateTime.utc(2026, 11, 24, 10, 0),
+          ),
+        );
+
+        // 3. 写真なし・感想のみ / 写真のみ / 日付のみも同居
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-text-only',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 23),
+            comment: '狭幅テキストのみ記録',
+            now: DateTime.utc(2026, 11, 23, 10, 0),
+          ),
+        );
+        await store.saveEntry(
+          AdventureEntry.create(
+            id: 'e-date-only',
+            gameId: game.id,
+            playedOn: DateTime(2026, 11, 22),
+            now: DateTime.utc(2026, 11, 22, 10, 0),
+          ),
+        );
+
+        addTearDown(tester.view.reset);
+
+        for (final combo in const <(double, double)>[
+          (360, 1.6),
+          (320, 1.6),
+          (320, 2.0),
+        ]) {
+          final width = combo.$1;
+          final scale = combo.$2;
+          tester.view.physicalSize = Size(width, 800);
+          tester.view.devicePixelRatio = 1.0;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('stress_${width}_$scale'),
+              theme: AntiqueBookTheme.lightTheme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: AdventureAlbumScreen(
+                game: game,
+                controller: albumController,
+                adventureRecordController: recordController,
+                openedFromAlbumList: true,
+              ),
+            ),
+          );
+          await pumpWithRealIo(tester);
+
+          // AppBar・情報バー（「一覧へ戻る」含む）を含め初期表示でオーバーフロー 0 件
+          expect(tester.takeException(), isNull);
+          expect(
+            find.byKey(const Key('album_back_to_list_button')),
+            findsOneWidget,
+          );
+
+          final mainScrollable = find.byType(Scrollable).first;
+
+          // 単一欠損画像カードへスクロールし、フル幅維持と感想表示を検証
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-single-miss')),
+            200,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_missing_m-single-miss')),
+            findsOneWidget,
+          );
+          final galleryRect = tester.getRect(
+            find.byKey(const Key('album_entry_media_gallery_e-single-miss')),
+          );
+          final missingRect = tester.getRect(
+            find.byKey(const Key('album_entry_media_missing_m-single-miss')),
+          );
+          expect(
+            missingRect.width,
+            greaterThanOrEqualTo(galleryRect.width - 20),
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-single-miss')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          // 複数混在カードへスクロールし、欠損タイル本文と右下順序バッジの非重畳・正常画像表示を確認
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-multi-mix')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_missing_m-mix-0-miss')),
+            findsOneWidget,
+          );
+          final missingContentRect = tester.getRect(
+            find.byKey(
+              const Key('album_entry_media_missing_content_m-mix-0-miss'),
+            ),
+          );
+          final indexBadgeRect = tester.getRect(
+            find.byKey(const Key('album_entry_media_index_m-mix-0-miss')),
+          );
+          expect(
+            missingContentRect.bottom,
+            lessThanOrEqualTo(indexBadgeRect.top),
+          );
+
+          // 横スクロールして 2枚目（正常）と 3枚目（破損バイト列）まで例外なく表示
+          final horizontalScrollable = find.descendant(
+            of: find.byKey(const Key('album_entry_media_gallery_e-multi-mix')),
+            matching: find.byType(Scrollable),
+          );
+          await tester.drag(horizontalScrollable, const Offset(-180, 0));
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_image_m-mix-1-ok')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.drag(horizontalScrollable, const Offset(-220, 0));
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_media_missing_m-mix-2-corrupt')),
+            findsOneWidget,
+          );
+          final corruptContentRect = tester.getRect(
+            find.byKey(
+              const Key('album_entry_media_missing_content_m-mix-2-corrupt'),
+            ),
+          );
+          final corruptBadgeRect = tester.getRect(
+            find.byKey(const Key('album_entry_media_index_m-mix-2-corrupt')),
+          );
+          expect(
+            corruptContentRect.bottom,
+            lessThanOrEqualTo(corruptBadgeRect.top),
+          );
+          expect(
+            find.byKey(const Key('album_entry_comment_e-multi-mix')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          // 末尾の日付のみカードまでスクロールしてオーバーフローゼロ
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('album_entry_card_e-date-only')),
+            240,
+            scrollable: mainScrollable,
+          );
+          await pumpWithRealIo(tester);
+          expect(
+            find.byKey(const Key('album_entry_date_only_e-date-only')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

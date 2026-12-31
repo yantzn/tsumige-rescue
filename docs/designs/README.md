@@ -15,7 +15,7 @@
 - 冒険記録
   - [ゲーム別冒険記録の作成・画像追加・感想入力・日付指定/修正・次回メモ入力・編集/削除・任意項目省略](adventure-record/entry-creation/README.md)（FR-M01〜FR-M07・TMGR-45〜51・TMGR-88・TMGR-93〜95・TMGR-97〜98・TMGR-101・統合元 TMGR-90〜92・TMGR-96・TMGR-99〜100・TMGR-102）
 - 冒険アルバム
-  - [ゲーム別冒険アルバム閲覧・アルバム一覧・日付別時系列表示](adventure-album/game-album/README.md)（FR-A01〜FR-A02・TMGR-52・TMGR-103・統合元 TMGR-106・TMGR-54・TMGR-105・統合元 TMGR-108）
+  - [ゲーム別冒険アルバム閲覧・アルバム一覧・日付別時系列表示・写真と感想の一体表示](adventure-album/game-album/README.md)（FR-A01〜FR-A03・TMGR-52〜54・TMGR-103〜105・統合元 TMGR-106・TMGR-108・TMGR-109）
 
 ## AI開発基盤（AEP）
 
